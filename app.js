@@ -164,7 +164,7 @@ function drawBreakButton() {
   b.innerHTML = on
     ? `<span class="dot"></span><span class="lbl">En pause</span><span class="since">jusqu'à ${hm(myBreak.ended_at)}</span>`
     : `<span class="lbl">Pause déj</span>`;
-  b.title = on ? `Pause déjeuner jusqu'à ${hm(myBreak.ended_at)}` : "Lancer ma pause déjeuner (1 h)";
+  b.title = on ? `En pause jusqu'à ${hm(myBreak.ended_at)} : touche pour reprendre plus tôt` : "Lancer ma pause déjeuner (1 h)";
 }
 
 // Notification à la fin de la pause (tant que l'appli est ouverte ou en arrière-plan)
@@ -191,8 +191,30 @@ async function breakOver() {
   if (current === "accueil") go();
 }
 
+// Fin de pause avant l'heure : « J'ai fini, je reprends »
+async function endBreak() {
+  const { data, error } = await sb.rpc("end_break");
+  if (error) throw error;
+  myBreak = null; clearTimeout(breakTimer); drawBreakButton();
+  return data;
+}
+function openBreakEnd() {
+  const mins = Math.max(1, Math.round((Date.now() - new Date(myBreak.started_at)) / 6e4));
+  openModal(`
+    <h2>Tu as fini ta pause ?</h2>
+    <p style="margin:0">Tu es en pause depuis <b>${mins} min</b> (prévue jusqu'à ${hm(myBreak.ended_at)}). Si tu as fini plus tôt, préviens l'équipe que tu reprends.</p>
+    <p class="error" id="be-err"></p>
+    <div class="foot"><button class="btn ghost" id="be-cancel">Je reste en pause</button><button class="btn primary" id="be-ok">J'ai fini, je reprends</button></div>`);
+  $("#be-cancel").onclick = closeModal;
+  $("#be-ok").onclick = async () => {
+    const btn = $("#be-ok"); btn.disabled = true;
+    try { const m = await endBreak(); closeModal(); toast(`Bon retour ! Pause de ${m} min.`); if (current === "accueil") go(); }
+    catch (e) { btn.disabled = false; $("#be-err").textContent = /end_break/.test(e.message) ? "Mise à jour à faire côté serveur (18-fin-pause.sql)." : e.message; }
+  };
+}
+
 function openBreakStart() {
-  if (activeBreak(myBreak)) return toast(`Tu es en pause jusqu'à ${hm(myBreak.ended_at)}`);
+  if (activeBreak(myBreak)) return openBreakEnd();
   const end = new Date(Date.now() + 3600e3);
   const canNotify = "Notification" in window && Notification.permission !== "denied";
   openModal(`
@@ -437,7 +459,7 @@ async function renderHome(view) {
   view.innerHTML = `
     ${waiting ? `<div class="banner"><span>${waiting} compte${waiting > 1 ? "s" : ""} en attente de validation.</span><a class="btn primary" href="#equipe">Voir l'équipe</a></div>` : ""}
     ${"Notification" in window && Notification.permission === "default" ? `<div class="banner"><span>Active les notifications pour être prévenu de tes nouvelles interventions et de la fin de ta pause.</span><button class="btn primary" id="notif-on">Activer</button></div>` : ""}
-    ${activeBreak(myBreak) ? `<div class="banner break-banner"><span>Tu es en pause déjeuner jusqu'à ${hm(myBreak.ended_at)}. Tu seras prévenu à la fin.</span></div>` : ""}
+    ${activeBreak(myBreak) ? `<div class="banner break-banner"><span>Tu es en pause déjeuner jusqu'à ${hm(myBreak.ended_at)}. Tu seras prévenu à la fin.</span><button class="btn" id="break-end">J'ai fini, je reprends</button></div>` : ""}
     <p class="muted" style="margin:0">Bonjour ${esc(me.full_name.split(" ")[0])}, on est ${fmtLong(new Date())}.</p>
     <section class="summary">
       <div class="tile"><b>${mine.length}</b><span>intervention${mine.length > 1 ? "s" : ""} aujourd'hui</span></div>
@@ -465,6 +487,7 @@ async function renderHome(view) {
     <div class="panel" id="badges-panel"><h3>Mes badges du mois</h3><div id="my-badges" style="padding:12px 14px;display:grid;gap:10px"><p class="muted" style="margin:0">Chargement…</p></div></div>
     <div class="panel" id="feed-panel"><h3>Le fil de l'équipe</h3><ul class="list feed" id="feed"><li class="empty">Chargement…</li></ul></div>`;
   view.querySelectorAll("[data-job]").forEach((b) => (b.onclick = () => openJob(+b.dataset.job)));
+  const be = $("#break-end"); if (be) be.onclick = openBreakEnd;
   const non = $("#notif-on"); if (non) non.onclick = async () => { try { await Notification.requestPermission(); } catch (e) {} go(); };
   loadFeed().then(drawFeed).catch(() => { const p = $("#feed-panel"); if (p) p.hidden = true; });
   loadMonthData(0).then((M) => { const b = $("#my-badges"); if (b) b.innerHTML = badgesHTML(badgeStats(me.id, M), true); })
@@ -838,6 +861,7 @@ async function openJob(id) {
   });
   const st = $("#m-start"); if (st) st.onclick = async () => {
     st.disabled = true;
+    if (activeBreak(myBreak)) { try { await endBreak(); } catch (e) { /* pas bloquant */ } }
     const { error } = await sb.rpc("start_job", { p_job: j.id });
     if (error) { st.disabled = false; return fail(error); }
     closeModal(); toast("Intervention démarrée"); go();
@@ -2102,6 +2126,7 @@ const ACT = {
   job_start: { icon: "▶", cls: "start", title: (n) => `${n} a commencé une intervention`, text: (a) => `${a.label} · ${a.detail}` },
   job_done: { icon: "✓", cls: "done", title: (n, a) => `${n} a terminé : ${OUTCOME[a.detail] || "terminée"}`, text: (a) => a.label },
   break: { icon: "🍔", cls: "break", title: (n) => `${n} est parti en pause déj`, text: (a) => (a.detail ? `jusqu'à ${a.detail}` : "") },
+  break_end: { icon: "↩", cls: "start", title: (n) => `${n} a fini sa pause, il reprend`, text: (a) => (a.detail ? `pause de ${a.detail}` : "") },
   request: { icon: "🛒", cls: "request", title: (n) => STOCK ? `${n} demande du matériel` : `${n} signale un produit`, text: (a) => { const [u, q] = a.detail.split(" · "); return STOCK ? `${q || ""} × ${a.label}${u === "haute" ? " · urgent" : ""}` : `${a.label} · ${u === "haute" ? "plus du tout" : "il en reste peu"}`; } },
   stock_out: { icon: "!", cls: "stockout", title: (n) => STOCK ? "Rupture de stock" : `${n} : plus du tout`, text: (a) => a.label }
 };
@@ -2200,7 +2225,7 @@ async function renderActivity(view) {
       <div class="group">
         <select id="act-user" aria-label="Filtrer par personne"><option value="all">Toute l'équipe</option>${team.map((p) => `<option value="${p.id}" ${actFilterUser === p.id ? "selected" : ""}>${esc(p.full_name)}</option>`).join("")}</select>
         <select id="act-kind" aria-label="Filtrer par type"><option value="all">Tout</option>
-          ${[["job_start", "Débuts d'intervention"], ["job_done", "Fins d'intervention"], ["break", "Pauses déj"], ...(STOCK ? [["request", "Demandes d'achat"], ["stock_out", "Ruptures de stock"]] : STOCK_LITE ? [["request", "Produits signalés"], ["stock_out", "Plus du tout"]] : [])].map(([k, l]) => `<option value="${k}" ${actFilterKind === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+          ${[["job_start", "Débuts d'intervention"], ["job_done", "Fins d'intervention"], ["break", "Pauses déj"], ["break_end", "Retours de pause"], ...(STOCK ? [["request", "Demandes d'achat"], ["stock_out", "Ruptures de stock"]] : STOCK_LITE ? [["request", "Produits signalés"], ["stock_out", "Plus du tout"]] : [])].map(([k, l]) => `<option value="${k}" ${actFilterKind === k ? "selected" : ""}>${l}</option>`).join("")}</select>
       </div>
     </div>
     <div class="panel"><h3>Journal d'activité</h3>
