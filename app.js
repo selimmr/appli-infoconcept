@@ -144,6 +144,7 @@ async function go() {
 // =====================================================================
 let myBreak = null;   // pause en cours (1 h) de la personne connectée
 let breakTimer = null; // déclenche la notification à la fin
+let breakDoneToday = false; // une seule pause déj par jour
 const hm = (s) => new Date(s).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 const activeBreak = (b) => b && new Date(b.ended_at) > new Date();
 
@@ -151,6 +152,9 @@ async function loadMyBreak() {
   const { data, error } = await sb.from("breaks").select("*").eq("user_id", me.id)
     .gt("ended_at", new Date().toISOString()).order("ended_at", { ascending: false }).limit(1).maybeSingle();
   myBreak = error ? null : data;
+  const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+  const { data: today } = await sb.from("breaks").select("id").eq("user_id", me.id).gte("started_at", midnight.toISOString()).limit(1);
+  breakDoneToday = !!today?.length;
   drawBreakButton();
   scheduleBreakEnd();
 }
@@ -161,10 +165,11 @@ function drawBreakButton() {
   b.hidden = false;
   const on = activeBreak(myBreak);
   b.classList.toggle("on", on);
-  b.innerHTML = on
+  b.classList.toggle("taken", !on && breakDoneToday);
+  b.innerHTML = !on && breakDoneToday ? `<span class="lbl">Pause prise</span>` : on
     ? `<span class="dot"></span><span class="lbl">En pause</span><span class="since">jusqu'à ${hm(myBreak.ended_at)}</span>`
     : `<span class="lbl">Pause déj</span>`;
-  b.title = on ? `En pause jusqu'à ${hm(myBreak.ended_at)} : touche pour reprendre plus tôt` : "Lancer ma pause déjeuner (1 h)";
+  b.title = !on && breakDoneToday ? "Pause déjeuner déjà prise aujourd'hui" : on ? `En pause jusqu'à ${hm(myBreak.ended_at)} : touche pour reprendre plus tôt` : "Lancer ma pause déjeuner (1 h)";
 }
 
 // Notification à la fin de la pause (tant que l'appli est ouverte ou en arrière-plan)
@@ -184,7 +189,7 @@ async function breakOver() {
     }
   } catch (e) { /* notification refusée : on garde l'alerte dans l'appli */ }
   try { navigator.vibrate?.([300, 150, 300]); } catch (e) {}
-  myBreak = null; drawBreakButton();
+  myBreak = null; breakDoneToday = true; drawBreakButton();
   openModal(`<h2>${title}</h2><p style="margin:0">${body}</p>
     <div class="foot"><button class="btn primary" id="bo-ok">C'est noté</button></div>`);
   $("#bo-ok").onclick = closeModal;
@@ -195,7 +200,7 @@ async function breakOver() {
 async function endBreak() {
   const { data, error } = await sb.rpc("end_break");
   if (error) throw error;
-  myBreak = null; clearTimeout(breakTimer); drawBreakButton();
+  myBreak = null; breakDoneToday = true; clearTimeout(breakTimer); drawBreakButton();
   return data;
 }
 function openBreakEnd() {
@@ -215,11 +220,12 @@ function openBreakEnd() {
 
 function openBreakStart() {
   if (activeBreak(myBreak)) return openBreakEnd();
+  if (breakDoneToday) return toast("Tu as déjà pris ta pause déjeuner aujourd'hui. À demain !");
   const end = new Date(Date.now() + 3600e3);
   const canNotify = "Notification" in window && Notification.permission !== "denied";
   openModal(`
     <h2>Lancer ta pause déjeuner ?</h2>
-    <p style="margin:0">Elle dure <b>1 h</b>, jusqu'à <b>${hm(end)}</b>. L'équipe verra que tu es en pause, et tu recevras une notification à la fin.</p>
+    <p style="margin:0">Elle dure <b>1 h</b>, jusqu'à <b>${hm(end)}</b>. L'équipe verra que tu es en pause, et tu recevras une notification à la fin. <b>Une seule pause par jour.</b></p>
     ${canNotify && Notification.permission === "default" ? `<p class="muted" style="margin:0;font-size:13px">Ton téléphone va te demander l'autorisation d'afficher les notifications : accepte-la pour être prévenu.</p>` : ""}
     ${!canNotify ? `<p class="muted" style="margin:0;font-size:13px">Les notifications sont bloquées sur cet appareil : l'alerte s'affichera seulement dans l'appli.</p>` : ""}
     <p class="error" id="bs-err"></p>

@@ -586,3 +586,4 @@ label.btn{cursor:pointer}
 .sw-more{position:relative;display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;border:1px dashed var(--muted);font-size:13px;color:var(--muted);cursor:pointer;overflow:hidden}
 .sw-more input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .crew-seg button[aria-checked="true"]{background:var(--primary);color:var(--on-primary)}
+.break-btn.taken{opacity:.55}
