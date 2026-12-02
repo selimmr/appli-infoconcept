@@ -565,3 +565,24 @@ label.btn{cursor:pointer}
 
 /* Boutons du bas des fenêtres : restent visibles quand on fait défiler */
 .modal > .foot{position:sticky;bottom:-18px;margin:0 -20px -18px;padding:12px 20px 18px;background:var(--surface);border-top:1px solid var(--line);z-index:3;border-radius:0 0 12px 12px}
+
+/* ---------- Couleurs des techniciens & équipes ---------- */
+.tav{--tc:#78716c;display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--tc);color:#fff;font-size:11px;font-weight:700;flex:none;box-shadow:0 0 0 2px var(--surface)}
+.tav.big{width:28px;height:28px;font-size:13px}
+.crew{display:inline-flex;align-items:center;min-width:0}
+.crew .tav + .tav{margin-left:-5px}
+.crew-n{margin-left:6px;font-size:12.5px;color:var(--muted);line-height:1.25}
+.job.tc{border-left:4px solid var(--tc)}
+.list .who{display:inline-flex;align-items:center;gap:8px}
+.lbl-like{display:block;font-size:13px;font-weight:600;color:var(--muted);margin-bottom:6px}
+.crew-seg{display:inline-flex}
+.mates{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.mate{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--bg);border-radius:99px;padding:4px 10px 4px 4px;font:inherit;font-size:13.5px;font-weight:600;color:var(--ink);cursor:pointer}
+.mate.on{border-color:var(--tc);box-shadow:inset 0 0 0 1px var(--tc);background:color-mix(in srgb,var(--tc) 12%,var(--surface))}
+.swatches{display:flex;flex-wrap:wrap;align-items:center;gap:5px;max-width:300px}
+.swatches .tav{margin-right:4px}
+.sw-c{width:18px;height:18px;border-radius:50%;border:2px solid var(--surface);background:var(--c);box-shadow:0 0 0 1px var(--line);padding:0;cursor:pointer}
+.sw-c.on{box-shadow:0 0 0 2px var(--ink)}
+.sw-more{position:relative;display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;border:1px dashed var(--muted);font-size:13px;color:var(--muted);cursor:pointer;overflow:hidden}
+.sw-more input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.crew-seg button[aria-checked="true"]{background:var(--primary);color:var(--on-primary)}

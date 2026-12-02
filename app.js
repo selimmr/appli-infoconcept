@@ -26,6 +26,21 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const isAdmin = () => me?.role === "admin";
 const nameOf = (id) => profiles.find((p) => p.id === id)?.full_name || "Non attribué";
 const techs = () => profiles.filter((p) => p.role === "tech" || p.role === "admin");
+// Équipe d'une intervention : le technicien principal + ceux qui l'accompagnent
+const crewOf = (j) => [j.tech_id, ...(j.mates || [])].filter((id, k, a) => id && a.indexOf(id) === k);
+const onJob = (j, uid) => j.tech_id === uid || (j.mates || []).includes(uid);
+const crewNames = (j) => crewOf(j).map(nameOf).join(" + ") || "Non attribué";
+// Couleurs des techniciens (choisies par l'admin dans Équipe, sinon une couleur par défaut)
+const TECH_COLORS = ["#2563eb", "#16a34a", "#ea580c", "#dc2626", "#9333ea", "#0891b2", "#db2777", "#ca8a04", "#4f46e5", "#0f766e", "#65a30d", "#78716c"];
+function colorOf(id) {
+  const p = profiles.find((x) => x.id === id);
+  if (p?.color) return p.color;
+  let h = 0; for (const c of String(id || "")) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return TECH_COLORS[h % TECH_COLORS.length];
+}
+const initialOf = (id) => (nameOf(id) || "?").trim().charAt(0).toUpperCase();
+const avatar = (id, big = false) => `<span class="tav${big ? " big" : ""}" style="--tc:${colorOf(id)}" title="${esc(nameOf(id))}">${esc(initialOf(id))}</span>`;
+const crewHTML = (j) => { const c = crewOf(j); return `<span class="crew">${c.map((id) => avatar(id)).join("")}<span class="crew-n">${esc(c.length > 1 ? c.map((id) => nameOf(id).split(" ")[0]).join(" + ") : crewNames(j))}</span></span>`; };
 const STATUS = { todo: "À faire", doing: "En cours", done: "Terminé" };
 const LEVEL = { ok: "OK", low: "Stock bas", out: "Rupture" };
 const level = (i) => (i.qty <= 0 ? "out" : i.qty < i.min_qty ? "low" : "ok");
@@ -406,21 +421,22 @@ async function renderHome(view) {
   const teamState = (p) => {
     const br = breakOf(p.id);
     if (br) return `<span class="pill doing">En pause déj jusqu'à ${hm(br.ended_at)}</span>`;
-    const doing = jobs.find((x) => x.tech_id === p.id && x.status === "doing");
+    const doing = jobs.find((x) => onJob(x, p.id) && x.status === "doing");
     if (doing) return `<span class="pill todo">En intervention · ${esc(doing.client)}</span>`;
     return `<span class="pill ok">Disponible</span>`;
   };
   const waiting = isAdmin() ? profiles.filter((p) => p.role === "pending").length : 0;
-  const mine = isAdmin() ? jobs : jobs.filter((j) => j.tech_id === me.id);
+  const mine = isAdmin() ? jobs : jobs.filter((j) => onJob(j, me.id));
   const alerts = items.filter((i) => level(i) !== "ok");
   const left = mine.filter((j) => j.status !== "done").length;
   const teamPanel = `<div class="panel"><h3>Équipe en ce moment</h3>
-      <ul class="list">${team.map((p) => `<li><span>${esc(p.full_name)}${p.id === me.id ? ` <span class="sub">(toi)</span>` : ""}</span>${teamState(p)}</li>`).join("")
+      <ul class="list">${team.map((p) => `<li><span class="who">${avatar(p.id)}${esc(p.full_name)}${p.id === me.id ? ` <span class="sub">(toi)</span>` : ""}</span>${teamState(p)}</li>`).join("")
         || `<li class="empty">Personne pour l'instant.</li>`}</ul>
     </div>`;
 
   view.innerHTML = `
     ${waiting ? `<div class="banner"><span>${waiting} compte${waiting > 1 ? "s" : ""} en attente de validation.</span><a class="btn primary" href="#equipe">Voir l'équipe</a></div>` : ""}
+    ${"Notification" in window && Notification.permission === "default" ? `<div class="banner"><span>Active les notifications pour être prévenu de tes nouvelles interventions et de la fin de ta pause.</span><button class="btn primary" id="notif-on">Activer</button></div>` : ""}
     ${activeBreak(myBreak) ? `<div class="banner break-banner"><span>Tu es en pause déjeuner jusqu'à ${hm(myBreak.ended_at)}. Tu seras prévenu à la fin.</span></div>` : ""}
     <p class="muted" style="margin:0">Bonjour ${esc(me.full_name.split(" ")[0])}, on est ${fmtLong(new Date())}.</p>
     <section class="summary">
@@ -435,7 +451,7 @@ async function renderHome(view) {
         <ul class="list">${mine.length ? mine.map((j) => `
           <li><button class="linkish" data-job="${j.id}">
             <span><b>${hhmm(j.time)}</b> · ${esc(j.client)}</span>
-            <span class="sub">${esc(j.type)} · ${esc(j.city)}${isAdmin() ? " · " + esc(nameOf(j.tech_id)) : ""}</span>
+            <span class="sub">${esc(j.type)} · ${esc(j.city)}</span>${isAdmin() || (j.mates || []).length ? crewHTML(j) : ""}
           </button><span class="pill ${j.status}">${STATUS[j.status]}</span></li>`).join("")
           : `<li class="empty">Rien de prévu aujourd'hui.</li>`}</ul>
       </div>
@@ -449,6 +465,7 @@ async function renderHome(view) {
     <div class="panel" id="badges-panel"><h3>Mes badges du mois</h3><div id="my-badges" style="padding:12px 14px;display:grid;gap:10px"><p class="muted" style="margin:0">Chargement…</p></div></div>
     <div class="panel" id="feed-panel"><h3>Le fil de l'équipe</h3><ul class="list feed" id="feed"><li class="empty">Chargement…</li></ul></div>`;
   view.querySelectorAll("[data-job]").forEach((b) => (b.onclick = () => openJob(+b.dataset.job)));
+  const non = $("#notif-on"); if (non) non.onclick = async () => { try { await Notification.requestPermission(); } catch (e) {} go(); };
   loadFeed().then(drawFeed).catch(() => { const p = $("#feed-panel"); if (p) p.hidden = true; });
   loadMonthData(0).then((M) => { const b = $("#my-badges"); if (b) b.innerHTML = badgesHTML(badgeStats(me.id, M), true); })
     .catch(() => { const p = $("#badges-panel"); if (p) p.hidden = true; });
@@ -461,8 +478,8 @@ async function renderPlanning(view) {
   const mon = mondayOf(weekOffset);
   const sat = addDays(mon, 5);
   let q = sb.from("jobs").select("*, job_items(qty)").gte("date", ymd(mon)).lte("date", ymd(sat)).order("time");
-  if (isAdmin() && techFilter !== "all") q = q.eq("tech_id", techFilter);
-  const { data: jobs, error } = await q;
+  const { data: all, error } = await q;
+  const jobs = (all || []).filter((j) => !isAdmin() || techFilter === "all" || onJob(j, techFilter));
   if (error) return fail(error);
   const todayStr = ymd(new Date());
 
@@ -485,12 +502,12 @@ async function renderPlanning(view) {
       const list = jobs.filter((j) => j.date === ds);
       return `<div class="day ${ds === todayStr ? "today" : ""}"><h3>${name} <small>${fmtShort(d)}</small></h3>
         ${list.length ? list.map((j) => `
-          <button class="job ${j.status}" data-job="${j.id}">
+          <button class="job ${j.status} tc" data-job="${j.id}" style="--tc:${colorOf(j.tech_id)}">
             <div class="row"><span class="t">${hhmm(j.time)}</span>${j.status === "done" && j.outcome ? `<span class="pill ${OUTCOME_CLASS[j.outcome]}">${OUTCOME[j.outcome]}</span>` : `<span class="pill ${j.status}">${STATUS[j.status]}</span>`}</div>
             <span class="c">${esc(j.client)}</span>
             <span class="m">${esc(j.type)}${j.city ? " · " + esc(j.city) : ""}</span>
-            ${j.status !== "done" && j.job_items?.length ? `<span class="m kit">${j.job_items.reduce((s, x) => s + x.qty, 0)} article${j.job_items.reduce((s, x) => s + x.qty, 0) > 1 ? "s" : ""} à prévoir</span>` : ""}
-            ${isAdmin() ? `<span class="m">${esc(nameOf(j.tech_id))}</span>` : ""}
+            ${STOCK && j.status !== "done" && j.job_items?.length ? `<span class="m kit">${j.job_items.reduce((s, x) => s + x.qty, 0)} article${j.job_items.reduce((s, x) => s + x.qty, 0) > 1 ? "s" : ""} à prévoir</span>` : ""}
+            ${isAdmin() || (j.mates || []).length ? crewHTML(j) : ""}
           </button>`).join("") : `<div class="empty" style="padding:4px 2px">Rien de prévu</div>`}
       </div>`;
     }).join("")}</div>`;
@@ -575,7 +592,7 @@ function reportText(j, used, nPhotos = 0) {
     ``,
     `*Client :* ${j.client}${addr ? " (" + addr + ")" : ""}`,
     `*Date :* ${parseYmd(j.date).toLocaleDateString("fr-FR")}${end ? `, terminée à ${end}` : ""}`,
-    `*Technicien :* ${nameOf(j.tech_id)}`,
+    `*${crewOf(j).length > 1 ? "Techniciens" : "Technicien"} :* ${crewNames(j)}`,
     `*Type :* ${j.type}`,
     `*Résultat :* ${j.outcome ? OUTCOME[j.outcome] : STATUS[j.status]}`,
     ``,
@@ -773,7 +790,7 @@ async function openJob(id) {
   ]);
   const { data: planned } = await sb.from("job_items").select("qty, items(name, ref, location)").eq("job_id", id);
   if (error) return fail(error, "Intervention introuvable");
-  const canAct = isAdmin() || j.tech_id === me.id;
+  const canAct = isAdmin() || onJob(j, me.id);
   const addr = [j.address, j.city].filter(Boolean).join(", ");
   const done = j.status === "done";
 
@@ -785,7 +802,7 @@ async function openJob(id) {
       <dt>Adresse</dt><dd>${addr ? `${esc(addr)} · <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}" target="_blank" rel="noopener">Itinéraire</a>` : "—"}</dd>
       <dt>Téléphone</dt><dd>${j.phone ? `<a href="tel:${esc(j.phone.replace(/\s/g, ""))}">${esc(j.phone)}</a>` : "—"}</dd>
       <dt>Type</dt><dd>${esc(j.type)}</dd>
-      <dt>Technicien</dt><dd>${esc(nameOf(j.tech_id))}</dd>
+      <dt>${crewOf(j).length > 1 ? "Techniciens" : "Technicien"}</dt><dd>${crewHTML(j)}</dd>
       <dt>Note</dt><dd>${esc(j.note || "—")}</dd>
     </dl>
     ${!done && planned?.length ? `<section class="planned-card"><h3>Matériel à prévoir</h3><ul class="used">${planned.map((p) =>
@@ -816,7 +833,7 @@ async function openJob(id) {
   const ed = $("#m-edit"); if (ed) ed.onclick = () => openJobForm(j);
   const jc = $("#job-cli"); if (jc) jc.onclick = () => openClient(j.client_id);
   const ag = $("#m-again"); if (ag) ag.onclick = () => openJobForm(null, {
-    client: j.client, client_id: j.client_id, address: j.address, city: j.city, phone: j.phone, type: j.type, tech_id: j.tech_id,
+    client: j.client, client_id: j.client_id, address: j.address, city: j.city, phone: j.phone, type: j.type, tech_id: j.tech_id, mates: j.mates || [],
     date: ymd(addDays(new Date(), 1)), note: `Retour suite à l'intervention du ${parseYmd(j.date).toLocaleDateString("fr-FR")}${j.report ? " : " + j.report : ""}`
   });
   const st = $("#m-start"); if (st) st.onclick = async () => {
@@ -968,6 +985,11 @@ async function openJobForm(j = null, preset = {}) {
     </div>
     <div class="field"><label for="nj-tech">Technicien</label><select id="nj-tech"><option value="">Choisir…</option>
       ${techs().map((t) => `<option value="${t.id}" ${t.id === def.tech_id ? "selected" : ""}>${esc(t.full_name)}</option>`).join("")}</select></div>
+    <div class="field"><span class="lbl-like" id="nj-crew-l">Il y va</span>
+      <div class="seg crew-seg" role="radiogroup" aria-labelledby="nj-crew-l">
+        <button type="button" role="radio" data-crew="solo" aria-checked="${!(def.mates || []).length}">Seul</button>
+        <button type="button" role="radio" data-crew="team" aria-checked="${!!(def.mates || []).length}">Avec un collègue</button></div>
+      <div class="mates" id="nj-mates" ${(def.mates || []).length ? "" : "hidden"}></div></div>
     <div class="field"><label for="nj-note">Note</label><textarea id="nj-note" rows="2" placeholder="Ce que le client a signalé">${esc(def.note)}</textarea></div>
     <fieldset class="step" ${STOCK ? "" : "hidden"}><legend>Matériel à prévoir <span class="muted">(facultatif)</span></legend>
       <p class="muted" style="margin:0;font-size:13px">Le technicien verra cette liste avant de partir, et elle sera préremplie quand il terminera l'intervention. Ce matériel est compté comme réservé dans InfoStock.</p>
@@ -980,6 +1002,22 @@ async function openJobForm(j = null, preset = {}) {
       <button class="btn ghost" id="nj-cancel">Annuler</button>
       <button class="btn primary" id="nj-ok">${j ? "Enregistrer" : "Ajouter au planning"}</button>
     </div>`);
+
+  // Collègues qui accompagnent le technicien principal
+  const mates = new Set(def.mates || []);
+  const drawMates = () => {
+    const lead = $("#nj-tech").value;
+    mates.delete(lead);
+    $("#nj-mates").innerHTML = techs().filter((t) => t.id !== lead).map((t) => `<button type="button" class="mate ${mates.has(t.id) ? "on" : ""}" data-mate="${t.id}" aria-pressed="${mates.has(t.id)}" style="--tc:${colorOf(t.id)}">${avatar(t.id)}${esc(t.full_name)}</button>`).join("")
+      || `<p class="muted" style="margin:0">Aucun autre technicien.</p>`;
+    $$("#nj-mates [data-mate]").forEach((b) => (b.onclick = () => { mates.has(b.dataset.mate) ? mates.delete(b.dataset.mate) : mates.add(b.dataset.mate); drawMates(); }));
+  };
+  drawMates();
+  $("#nj-tech").addEventListener("change", drawMates);
+  $$("[data-crew]").forEach((b) => (b.onclick = () => {
+    $$("[data-crew]").forEach((x) => x.setAttribute("aria-checked", String(x === b)));
+    $("#nj-mates").hidden = b.dataset.crew === "solo";
+  }));
 
   let clientId = def.client_id ?? null;
   const hasClients = attachClientSuggest($("#nj-client"), (c) => {
@@ -1015,10 +1053,13 @@ async function openJobForm(j = null, preset = {}) {
       time: $("#nj-time").value || "09:00", tech_id: $("#nj-tech").value || null, note: $("#nj-note").value.trim()
     };
     if (hasClients()) row.client_id = clientId;   // seulement si le fichier clients est installé
+    const team = $("#nj-mates").hidden ? [] : [...mates].filter((id) => id !== row.tech_id);
+    if (team.length || (j && "mates" in j)) row.mates = team;   // colonne ajoutée par 17-equipe-couleurs.sql
+    if (!$("#nj-mates").hidden && !team.length) return ($("#nj-err").textContent = "Choisis le ou les collègues qui l'accompagnent, ou coche « Seul ».");
     if (!row.client) return ($("#nj-err").textContent = "Indique le nom du client.");
     if (!row.date) return ($("#nj-err").textContent = "Choisis une date.");
     if (!row.tech_id) return ($("#nj-err").textContent = "Choisis un technicien.");
-    const btn = $("#nj-ok"); btn.disabled = true;
+    const btn = $("#nj-ok"); btn.disabled = true; localJobEdit = Date.now();
     const { data: saved, error } = j
       ? await sb.from("jobs").update(row).eq("id", j.id).select("id").single()
       : await sb.from("jobs").insert(row).select("id").single();
@@ -1030,6 +1071,7 @@ async function openJobForm(j = null, preset = {}) {
   const del = $("#nj-del");
   if (del) del.onclick = async () => {
     if (del.dataset.confirm !== "1") { del.dataset.confirm = "1"; del.textContent = "Confirmer la suppression"; return; }
+    localJobEdit = Date.now();
     const { error } = await sb.from("jobs").delete().eq("id", j.id);
     if (error) return fail(error);
     closeModal(); toast("Intervention supprimée"); go();
@@ -1867,7 +1909,7 @@ async function openClient(id) {
     $("#cl-plan").onclick = () => { closeModal(); openJobForm(null, { client: c.name, address: c.address, city: [c.postal_code, c.city].filter(Boolean).join(" "), phone: firstPhone(c.phone), client_id: c.id }); };
   }
   // Historique : interventions liées à la fiche, ou saisies avec exactement ce nom
-  const sel = "id, date, time, type, status, outcome, tech_id";
+  const sel = "*";
   const [a, b] = await Promise.all([
     sb.from("jobs").select(sel).eq("client_id", c.id),
     sb.from("jobs").select(sel).ilike("client", c.name.replace(/[%_\\]/g, (m) => "\\" + m))
@@ -1877,7 +1919,7 @@ async function openClient(id) {
     .sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time));
   box.innerHTML = jobs.length ? `<ul class="cli-jobl">${jobs.map((j) => `<li><button data-job="${j.id}">
       <span>${fmtLong(parseYmd(j.date))} · ${esc(j.type)}</span>
-      <span class="muted">${esc(nameOf(j.tech_id))}</span>
+      <span class="muted">${esc(crewNames(j))}</span>
       <span class="pill ${j.status === "done" && j.outcome ? OUTCOME_CLASS[j.outcome] : j.status}">${j.status === "done" && j.outcome ? OUTCOME[j.outcome] : STATUS[j.status]}</span></button></li>`).join("")}</ul>`
     : `<p class="muted" style="margin:0">Aucune intervention pour ce client.</p>`;
   $$("[data-job]", box).forEach((btn) => btn.onclick = () => openJob(+btn.dataset.job));
@@ -1991,9 +2033,12 @@ async function renderTeam(view) {
     <div class="panel">
       <h3>Comptes créés</h3>
       <div class="tablewrap"><table>
-        <thead><tr><th>Nom</th><th>Rôle</th><th></th></tr></thead>
+        <thead><tr><th>Nom</th><th>Couleur</th><th>Rôle</th><th></th></tr></thead>
         <tbody>${profiles.slice().sort((x, y) => (y.role === "pending") - (x.role === "pending")).map((p) => `<tr class="${p.role === "pending" ? "pending-row" : ""}">
           <td><input id="pn-${p.id}" value="${esc(p.full_name)}" aria-label="Nom" class="team-in"></td>
+          <td><div class="swatches" data-sw="${p.id}">${avatar(p.id, true)}
+            ${TECH_COLORS.map((c) => `<button type="button" class="sw-c ${colorOf(p.id) === c ? "on" : ""}" style="--c:${c}" data-c="${c}" aria-label="Couleur ${c}"></button>`).join("")}
+            <label class="sw-more" title="Autre couleur"><input type="color" value="${colorOf(p.id)}" aria-label="Autre couleur">+</label></div></td>
           <td><select id="pr-${p.id}" aria-label="Rôle" ${p.id === me.id ? "disabled" : ""} class="team-in">
             <option value="pending" ${p.role === "pending" ? "selected" : ""}>Bloqué (aucun accès)</option>
             <option value="tech" ${p.role === "tech" ? "selected" : ""}>Technicien</option>
@@ -2017,9 +2062,22 @@ async function renderTeam(view) {
     if (error) return fail(error);
     toast("Adresse retirée"); go();
   }));
+  // Choix de la couleur : aperçu immédiat, enregistré avec « Enregistrer »
+  view.querySelectorAll("[data-sw]").forEach((sw) => {
+    const pick = (c) => {
+      sw.dataset.picked = c;
+      sw.querySelector(".tav").style.setProperty("--tc", c);
+      sw.querySelectorAll(".sw-c").forEach((x) => x.classList.toggle("on", x.dataset.c === c));
+      sw.querySelector("input[type=color]").value = c;
+    };
+    sw.querySelectorAll(".sw-c").forEach((b) => (b.onclick = () => pick(b.dataset.c)));
+    sw.querySelector("input[type=color]").oninput = (e) => pick(e.target.value);
+  });
   view.querySelectorAll("[data-save]").forEach((b) => (b.onclick = async () => {
     const id = b.dataset.save;
     const row = { full_name: $(`#pn-${CSS.escape(id)}`).value.trim(), role: $(`#pr-${CSS.escape(id)}`).value };
+    const sw = view.querySelector(`[data-sw="${CSS.escape(id)}"]`);
+    if (sw?.dataset.picked) row.color = sw.dataset.picked;
     if (!row.full_name) return toast("Le nom ne peut pas être vide");
     const { data: saved, error } = await sb.from("profiles").update(row).eq("id", id).select();
     if (error) return fail(error);
@@ -2114,9 +2172,9 @@ async function renderActivity(view) {
   const team = profiles.filter((p) => p.role === "tech" || p.role === "admin");
   const card = (p) => {
     const br = (brks || []).find((b) => b.user_id === p.id);
-    const doing = (jobs || []).find((j) => j.tech_id === p.id && j.status === "doing");
-    const done = (jobs || []).filter((j) => j.tech_id === p.id && j.status === "done").length;
-    const planned = (jobs || []).filter((j) => j.tech_id === p.id).length;
+    const doing = (jobs || []).find((j) => onJob(j, p.id) && j.status === "doing");
+    const done = (jobs || []).filter((j) => onJob(j, p.id) && j.status === "done").length;
+    const planned = (jobs || []).filter((j) => onJob(j, p.id)).length;
     const state = br ? `<span class="pill doing">En pause déj jusqu'à ${hm(br.ended_at)}</span>`
       : doing ? `<span class="pill todo">En intervention</span>` : `<span class="pill ok">Disponible</span>`;
     return `<div class="who-card ${br ? "is-break" : doing ? "is-busy" : ""}">
@@ -2185,7 +2243,7 @@ const BADGES = [
 ];
 
 function badgeStats(uid, d) {
-  const jobs = d.jobs.filter((j) => j.tech_id === uid && j.status === "done");
+  const jobs = d.jobs.filter((j) => onJob(j, uid) && j.status === "done");
   const types = {};
   jobs.forEach((j) => (types[j.type] = (types[j.type] || 0) + 1));
   return {
@@ -2252,7 +2310,7 @@ async function renderDashboard(view) {
   const spent = (rq.data || []).filter((r) => (r.status === "ordered" || r.status === "received") && inMonth(r.ordered_at || r.received_at))
     .reduce((s, r) => s + (toTTC(r.price_ht, r.vat) ?? 0) * r.qty, 0);
   const budget = num(Object.fromEntries((st.data || []).map((x) => [x.key, x.value])).budget_month);
-  const byTech = team.map((p) => ({ p, n: done.filter((j) => j.tech_id === p.id).length })).sort((a, b) => b.n - a.n);
+  const byTech = team.map((p) => ({ p, n: done.filter((j) => onJob(j, p.id)).length })).sort((a, b) => b.n - a.n);
   const byType = Object.entries(cnt(done, (j) => j.type)).sort((a, b) => b[1] - a[1]);
   const byClient = Object.entries(cnt(done, (j) => j.client)).sort((a, b) => b[1] - a[1]).slice(0, 5);
   const days = []; for (let d = new Date(start); d < end; d.setDate(d.getDate() + 1)) days.push(ymd(d));
@@ -2421,6 +2479,7 @@ async function startApp(user) {
   subscribeRealtime();
   try { await loadMyBreak(); } catch (e) {}
   loadUnread().catch(() => {});
+  primeMyJobs().catch(() => {});
   go();
 }
 
@@ -2494,6 +2553,47 @@ sb.auth.onAuthStateChange((event, session) => {
 
 // Temps réel : quand quelqu'un modifie le planning ou le stock, la page se rafraîchit
 let channel = null;
+// ---------- Notifications pour chaque technicien : ses interventions ----------
+const myJobs = new Map();      // id -> "date|heure" des interventions où je suis prévu (à partir d'aujourd'hui)
+let localJobEdit = 0;          // modification faite depuis cet appareil : pas de notification à soi-même
+async function primeMyJobs() {
+  const { data } = await sb.from("jobs").select("*").gte("date", ymd(new Date()));
+  myJobs.clear();
+  (data || []).filter((j) => onJob(j, me.id)).forEach((j) => myJobs.set(j.id, `${j.date}|${j.time}`));
+}
+async function notifyMe(icon, cls, title, text, jobId = null, tag = "") {
+  showNotifCard({ icon, cls }, title, text, { created_at: new Date().toISOString(), job_id: jobId });
+  try {
+    if ("Notification" in window && Notification.permission === "granted" && document.visibilityState !== "visible") {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      if (reg) reg.showNotification(title, { body: text, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: tag || "ic-" + Date.now() });
+      else new Notification(title, { body: text, icon: "icons/icon-192.png" });
+    }
+  } catch (e) {}
+}
+function onJobChange(payload) {
+  if (!me) return;
+  const quiet = Date.now() - localJobEdit < 4000;
+  const n = payload.new, o = payload.old;
+  if (payload.eventType === "DELETE") {
+    if (o?.id && myJobs.has(o.id)) { myJobs.delete(o.id); if (!quiet) notifyMe("✕", "stockout", "Intervention annulée", "Une de tes interventions a été supprimée du planning.", null, "job-" + o.id); }
+    return;
+  }
+  if (!n?.id) return;
+  const when = `${fmtLong(parseYmd(n.date))} à ${hhmm(n.time)}`;
+  if (!onJob(n, me.id)) {
+    if (myJobs.has(n.id)) { myJobs.delete(n.id); if (!quiet) notifyMe("✕", "stockout", "Intervention retirée", `${n.client} · ${when} a été confiée à quelqu'un d'autre.`, null, "job-" + n.id); }
+    return;
+  }
+  if (n.date < ymd(new Date())) return;
+  const sig = `${n.date}|${n.time}`, had = myJobs.get(n.id);
+  myJobs.set(n.id, sig);
+  if (quiet || n.status !== "todo") return;
+  const with_ = (n.mates || []).length || n.tech_id !== me.id ? ` · avec ${crewOf(n).filter((id) => id !== me.id).map((id) => firstName(id)).join(", ")}` : "";
+  if (had === undefined) notifyMe("📅", "start", "Nouvelle intervention pour toi", `${n.client} · ${when}${with_}`, n.id, "job-" + n.id);
+  else if (had !== sig) notifyMe("🕑", "break", "Intervention déplacée", `${n.client} · maintenant ${when}`, n.id, "job-" + n.id);
+}
+
 function subscribeRealtime() {
   if (channel) return;
   const refresh = () => {
@@ -2504,7 +2604,7 @@ function subscribeRealtime() {
     }, 400);
   };
   channel = sb.channel("infoconcept")
-    .on("postgres_changes", { event: "*", schema: "public", table: "jobs" }, refresh)
+    .on("postgres_changes", { event: "*", schema: "public", table: "jobs" }, (p) => { onJobChange(p); refresh(); })
     .on("postgres_changes", { event: "*", schema: "public", table: "items" }, refresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "requests" }, refresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "job_items" }, refresh)
