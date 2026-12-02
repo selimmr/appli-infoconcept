@@ -2376,7 +2376,11 @@ function playIntro(firstName) {
 async function loadProfiles() {
   const { data, error } = await sb.from("profiles").select("*").order("full_name");
   if (error) throw error;
-  profiles = data;
+  // Prénoms toujours avec une majuscule (« huseyin » -> « Huseyin »), même si le compte a été créé en minuscules
+  profiles = data.map((p) => ({ ...p, full_name: capName(p.full_name) }));
+}
+function capName(n) {
+  return String(n || "").trim().split(/(\s+|-)/).map((w) => w ? w.charAt(0).toLocaleUpperCase("fr-FR") + w.slice(1) : w).join("");
 }
 
 // ---------- Écrans de connexion ----------

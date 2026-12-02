@@ -562,3 +562,6 @@ label.btn{cursor:pointer}
 .prod .edit{margin-left:auto}
 #lq{min-width:220px}
 @media (max-width:760px){ #lq{flex:1 1 100%;min-width:0} #lc{flex:1} .prod{grid-template-columns:1fr} .sig-btns{justify-content:flex-start} .sig-btns .btn{flex:1;padding:9px 10px} }
+
+/* Boutons du bas des fenêtres : restent visibles quand on fait défiler */
+.modal > .foot{position:sticky;bottom:-18px;margin:0 -20px -18px;padding:12px 20px 18px;background:var(--surface);border-top:1px solid var(--line);z-index:3;border-radius:0 0 12px 12px}
