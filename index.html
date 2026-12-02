@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#024581">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="InfoConcept">
+<title>InfoConcept</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script>
+  // Applique le thème choisi avant l'affichage (évite un flash blanc)
+  try { var t = localStorage.getItem("ic-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+</head>
+<body>
+  <!-- Écran de connexion -->
+  <section id="login" class="login" hidden>
+    <div class="login-card">
+      <div class="brand-logo"><img class="on-light" src="icons/logo-light.png" alt="InfoConcept"><img class="on-dark" src="icons/logo-dark.png" alt="InfoConcept"></div>
+
+      <!-- Connexion -->
+      <form id="login-form" class="auth" data-mode="login">
+        <p class="muted">Connecte-toi avec ton compte InfoConcept.</p>
+        <div class="field"><label for="email">E-mail</label><input id="email" type="email" autocomplete="username" required></div>
+        <div class="field"><label for="password">Mot de passe</label><input id="password" type="password" autocomplete="current-password" required></div>
+        <p class="error" id="login-error" role="alert"></p>
+        <button class="btn primary wide" type="submit" id="login-btn">Se connecter</button>
+        <div class="auth-links"><button type="button" class="linkbtn" data-goto="signup">Créer un compte</button><button type="button" class="linkbtn" data-goto="reset">Mot de passe oublié ?</button></div>
+      </form>
+
+      <!-- Inscription -->
+      <form id="signup-form" class="auth" data-mode="signup" hidden>
+        <p class="muted">Crée ton compte avec l'adresse e-mail que tu as donnée à InfoConcept. Seules les adresses autorisées par un admin peuvent s'inscrire.</p>
+        <div class="field"><label for="su-name">Prénom et nom</label><input id="su-name" autocomplete="name" required></div>
+        <div class="field"><label for="su-email">E-mail</label><input id="su-email" type="email" autocomplete="email" required></div>
+        <div class="field"><label for="su-pass">Mot de passe (8 caractères minimum)</label><input id="su-pass" type="password" autocomplete="new-password" minlength="8" required></div>
+        <div class="field"><label for="su-pass2">Confirme le mot de passe</label><input id="su-pass2" type="password" autocomplete="new-password" required></div>
+        <p class="error" id="su-error" role="alert"></p>
+        <p class="info" id="su-info" role="status"></p>
+        <button class="btn primary wide" type="submit" id="su-btn">Créer mon compte</button>
+        <div class="auth-links"><button type="button" class="linkbtn" data-goto="login">J'ai déjà un compte</button></div>
+      </form>
+
+      <!-- Mot de passe oublié -->
+      <form id="reset-form" class="auth" data-mode="reset" hidden>
+        <p class="muted">Indique ton e-mail : tu recevras un lien pour choisir un nouveau mot de passe.</p>
+        <div class="field"><label for="rs-email">E-mail</label><input id="rs-email" type="email" autocomplete="email" required></div>
+        <p class="error" id="rs-error" role="alert"></p>
+        <p class="info" id="rs-info" role="status"></p>
+        <button class="btn primary wide" type="submit" id="rs-btn">Envoyer le lien</button>
+        <div class="auth-links"><button type="button" class="linkbtn" data-goto="login">Retour à la connexion</button></div>
+      </form>
+
+      <!-- Nouveau mot de passe (après le lien reçu par e-mail) -->
+      <form id="newpass-form" class="auth" data-mode="newpass" hidden>
+        <p class="muted">Choisis ton nouveau mot de passe.</p>
+        <div class="field"><label for="np-pass">Nouveau mot de passe (8 caractères minimum)</label><input id="np-pass" type="password" autocomplete="new-password" minlength="8" required></div>
+        <p class="error" id="np-error" role="alert"></p>
+        <button class="btn primary wide" type="submit" id="np-btn">Enregistrer</button>
+      </form>
+
+      <!-- Compte en attente de validation -->
+      <div id="pending" class="auth" data-mode="pending" hidden>
+        <h2 class="pending-title">Compte en attente de validation</h2>
+        <p class="muted" id="pending-text">Ton compte a bien été créé. Un admin d'InfoConcept doit maintenant le valider. Tu pourras ensuite accéder à l'appli.</p>
+        <button class="btn primary wide" type="button" id="pending-refresh">J'ai été validé, actualiser</button>
+        <div class="auth-links"><button type="button" class="linkbtn" id="pending-logout">Se déconnecter</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Appli -->
+  <div id="app" class="shell" hidden>
+    <nav class="nav" id="nav" aria-label="Modules"></nav>
+    <div class="content">
+      <header class="topbar">
+        <div style="display:flex;align-items:center;gap:12px"><div class="brand-logo mini-logo"><img class="on-light" src="icons/logo-light.png" alt="InfoConcept"><img class="on-dark" src="icons/logo-dark.png" alt="InfoConcept"></div><h2 id="page-title">Accueil</h2></div>
+        <div class="me">
+          <span id="me-name"></span>
+          <button class="btn small break-btn" id="break-btn" type="button" hidden></button>
+          <button class="btn small ghost theme-btn" id="theme" type="button"></button>
+          <button class="btn small ghost" id="logout">Déconnexion</button>
+        </div>
+      </header>
+      <main id="view" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <div class="backdrop" id="backdrop"><div class="modal" id="modal" role="dialog" aria-modal="true"></div></div>
+  <div class="toast" id="toast" role="status"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
