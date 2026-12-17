@@ -24,3 +24,7 @@ export const JOB_TYPES = [
   "Dépannage logiciel",
   "Autre"
 ];
+
+// Notifications push (appli fermée) : clé publique, sans danger à partager.
+// La clé privée correspondante est uniquement dans Supabase (20-notifications-push.sql).
+export const VAPID_PUBLIC_KEY = "BOb7D3KJ1okN0YpH17-Y4jmN18SOjSV9zrlvdEqZRob1AVKAIwz1cKjdqmTOD5VCaVuCjIWr6sukHwa-WqmeTbU";

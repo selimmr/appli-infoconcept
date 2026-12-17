@@ -182,7 +182,7 @@ async function breakOver() {
   const title = "Fin de ta pause déjeuner";
   const body = "Ça fait 1 h : c'est l'heure de reprendre. Bon courage pour l'après-midi !";
   try {
-    if ("Notification" in window && Notification.permission === "granted") {
+    if (!pushActive && "Notification" in window && Notification.permission === "granted") {
       const reg = await navigator.serviceWorker?.getRegistration();
       if (reg) await reg.showNotification(title, { body, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: "pause", requireInteraction: true });
       else new Notification(title, { body, icon: "icons/icon-192.png" });
@@ -233,7 +233,7 @@ function openBreakStart() {
   $("#bs-cancel").onclick = closeModal;
   $("#bs-ok").onclick = async () => {
     const btn = $("#bs-ok"); btn.disabled = true;
-    try { if ("Notification" in window && Notification.permission === "default") await Notification.requestPermission(); } catch (e) {}
+    await askNotifications();
     const { data, error } = await sb.rpc("start_break");
     if (error) { btn.disabled = false; $("#bs-err").textContent = error.message; return; }
     closeModal();
@@ -494,7 +494,7 @@ async function renderHome(view) {
     <div class="panel" id="feed-panel"><h3>Le fil de l'équipe</h3><ul class="list feed" id="feed"><li class="empty">Chargement…</li></ul></div>`;
   view.querySelectorAll("[data-job]").forEach((b) => (b.onclick = () => openJob(+b.dataset.job)));
   const be = $("#break-end"); if (be) be.onclick = openBreakEnd;
-  const non = $("#notif-on"); if (non) non.onclick = async () => { try { await Notification.requestPermission(); } catch (e) {} go(); };
+  const non = $("#notif-on"); if (non) non.onclick = async () => { await askNotifications(); go(); };
   loadFeed().then(drawFeed).catch(() => { const p = $("#feed-panel"); if (p) p.hidden = true; });
   loadMonthData(0).then((M) => { const b = $("#my-badges"); if (b) b.innerHTML = badgesHTML(badgeStats(me.id, M), true); })
     .catch(() => { const p = $("#badges-panel"); if (p) p.hidden = true; });
@@ -2165,7 +2165,7 @@ async function onActivity(payload) {
   const title = k.title(firstName(a.user_id), a), text = k.text(a);
   showNotifCard(k, title, text, a);
   try {
-    if ("Notification" in window && Notification.permission === "granted" && document.visibilityState !== "visible") {
+    if (!pushActive && "Notification" in window && Notification.permission === "granted" && document.visibilityState !== "visible") {
       const reg = await navigator.serviceWorker?.getRegistration();
       if (reg) reg.showNotification(title, { body: text, icon: "icons/icon-192.png", tag: "act-" + a.id });
       else new Notification(title, { body: text, icon: "icons/icon-192.png" });
@@ -2253,7 +2253,7 @@ async function renderActivity(view) {
     li.onkeydown = (e) => { if (e.key === "Enter") openJob(+li.dataset.job); };
   });
   const nb = $("#act-notif");
-  if (nb) nb.onclick = async () => { try { await Notification.requestPermission(); } catch (e) {} go(); };
+  if (nb) nb.onclick = async () => { await askNotifications(); go(); };
 }
 
 // =====================================================================
@@ -2511,6 +2511,7 @@ async function startApp(user) {
   try { await loadMyBreak(); } catch (e) {}
   loadUnread().catch(() => {});
   primeMyJobs().catch(() => {});
+  setupPush();
   go();
 }
 
@@ -2568,7 +2569,7 @@ $("#pending-refresh").onclick = async () => {
   if (data?.user) startApp(data.user); else showLogin();
 };
 $("#pending-logout").onclick = () => sb.auth.signOut();
-$("#logout").onclick = () => sb.auth.signOut();
+$("#logout").onclick = logout;
 $("#break-btn").onclick = openBreakStart;
 window.addEventListener("hashchange", () => { if (me && me.role !== "pending") go(); });
 
@@ -2584,6 +2585,38 @@ sb.auth.onAuthStateChange((event, session) => {
 
 // Temps réel : quand quelqu'un modifie le planning ou le stock, la page se rafraîchit
 let channel = null;
+// ---------- Notifications push (appli fermée) ----------
+let pushActive = false;   // ce téléphone reçoit les notifications de Supabase : pas de doublon depuis l'appli
+const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && !!CFG.VAPID_PUBLIC_KEY;
+function keyBytes(b64) {
+  const s = atob(b64.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((b64.length + 3) % 4));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+}
+async function setupPush() {
+  if (!pushSupported() || Notification.permission !== "granted" || !me) return false;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(CFG.VAPID_PUBLIC_KEY) });
+    const j = sub.toJSON();
+    const { error } = await sb.rpc("save_push_subscription", { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+    pushActive = !error;
+  } catch (e) { pushActive = false; }
+  return pushActive;
+}
+async function askNotifications() {
+  try { if ("Notification" in window && Notification.permission === "default") await Notification.requestPermission(); } catch (e) {}
+  await setupPush();
+}
+async function logout() {
+  try {
+    const sub = pushSupported() ? await (await navigator.serviceWorker.ready).pushManager.getSubscription() : null;
+    if (sub) { await sb.rpc("remove_push_subscription", { p_endpoint: sub.endpoint }); await sub.unsubscribe(); }
+  } catch (e) {}
+  pushActive = false;
+  sb.auth.signOut();
+}
+
 // ---------- Notifications pour chaque technicien : ses interventions ----------
 const myJobs = new Map();      // id -> "date|heure" des interventions où je suis prévu (à partir d'aujourd'hui)
 let localJobEdit = 0;          // modification faite depuis cet appareil : pas de notification à soi-même
@@ -2595,7 +2628,7 @@ async function primeMyJobs() {
 async function notifyMe(icon, cls, title, text, jobId = null, tag = "") {
   showNotifCard({ icon, cls }, title, text, { created_at: new Date().toISOString(), job_id: jobId });
   try {
-    if ("Notification" in window && Notification.permission === "granted" && document.visibilityState !== "visible") {
+    if (!pushActive && "Notification" in window && Notification.permission === "granted" && document.visibilityState !== "visible") {
       const reg = await navigator.serviceWorker?.getRegistration();
       if (reg) reg.showNotification(title, { body: text, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: tag || "ic-" + Date.now() });
       else new Notification(title, { body: text, icon: "icons/icon-192.png" });
