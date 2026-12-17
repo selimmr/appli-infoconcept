@@ -540,9 +540,10 @@ label.btn{cursor:pointer}
   .cli-filters select:last-child{grid-column:1/-1}
   .cli-row{grid-template-columns:1fr}
   .cli-meta{text-align:left;font-weight:500}
-  .nav{overflow-x:auto;justify-content:flex-start;scrollbar-width:none}
-  .nav::-webkit-scrollbar{display:none}
-  .nav a{flex:1 0 auto;min-width:58px;font-size:10.5px;padding:6px 3px}
+  /* Barre d'onglets fixe : tous les onglets tiennent, rien ne défile ni ne glisse */
+  .nav{overflow:hidden;justify-content:space-between;touch-action:manipulation;overscroll-behavior:none}
+  .nav a{flex:1 1 0;min-width:0;font-size:10.5px;padding:6px 1px;-webkit-tap-highlight-color:transparent}
+  .nav a span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
 
 /* ---------- InfoStock simplifié ---------- */
@@ -587,3 +588,8 @@ label.btn{cursor:pointer}
 .sw-more input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .crew-seg button[aria-checked="true"]{background:var(--primary);color:var(--on-primary)}
 .break-btn.taken{opacity:.55}
+
+/* L'appli ne « rebondit » plus et ne glisse plus sur le côté quand on fait glisser le doigt */
+html,body{overscroll-behavior:none;overflow-x:hidden;max-width:100%}
+#logout .ico-out{display:none;width:18px;height:18px}
+@media (max-width:760px){ #logout .ico-out{display:block} #logout .lbl-out{display:none} .topbar h2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} }
