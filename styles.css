@@ -1,13 +1,14 @@
 /* Appli InfoConcept : DA tirée du logo (bleu marine, vert anis, point orange).
    Menu à gauche sur ordinateur, barre d'onglets en bas sur téléphone. */
 :root{
-  /* DA « Marine & anis » : le bleu marine et le vert anis du logo, en aplats.
-     Pas de dégradés ni de halos ; l'orange du logo sert aux alertes. */
-  --bg:#f4f5f0; --surface:#ffffff; --ink:#0f2740; --muted:#5a6b7d; --line:#dde3e3;
-  --accent:#024581; --accent-soft:#e6eef6; --green:#6b8c00; --green-soft:#eef3dc;
+  /* DA « Menu marine » : menu bleu marine plein (couleur du logo), contenu clair et net,
+     vert anis pour l'onglet actif. Aplats uniquement, pas de dégradés ni de halos. */
+  --bg:#f1f4f8; --surface:#ffffff; --ink:#0b2a4a; --muted:#5b6f84; --line:#d9e1ea;
+  --accent:#024581; --accent-soft:#e3ecf5; --green:#6b8c00; --green-soft:#eef3dc;
   --primary:#024581; --on-primary:#ffffff; --orange:#d97300;
   --ok:#1f7a45; --ok-soft:#e4f1e8; --warn:#9a5c00; --warn-soft:#f8efe0; --bad:#b42f2f; --bad-soft:#f8e6e4;
-  --glow:none; --nav-bg:var(--surface); --top-bg:var(--surface); --card-shadow:none;
+  --glow:none; --nav-bg:#024581; --nav-ink:#ffffff; --nav-muted:#bcd0e4; --nav-hover:rgba(255,255,255,.07); --nav-active:rgba(255,255,255,.12);
+  --top-bg:var(--surface); --card-shadow:none;
   --display:"Sora","Avenir Next","Segoe UI",sans-serif;
   --body:"Manrope","Avenir Next","Segoe UI",sans-serif;
   --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
@@ -16,20 +17,22 @@
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
-    --bg:#0b1d31; --surface:#0f2640; --ink:#eef3f7; --muted:#8fa6bb; --line:#1c3a5a;
-    --accent:#b2d235; --accent-soft:#16314f; --green:#b2d235; --green-soft:#1d3320;
-    --primary:#b2d235; --on-primary:#0b1d31; --orange:#ff9a2e;
+    --bg:#081627; --surface:#0e2238; --ink:#eaf1f7; --muted:#8aa1b7; --line:#1a3552;
+    --accent:#7fb8ec; --accent-soft:#132d49; --green:#b2d235; --green-soft:#1d3320;
+    --primary:#b2d235; --on-primary:#081627; --orange:#ff9a2e;
     --ok:#5fd394; --ok-soft:#0f3324; --warn:#ffae42; --warn-soft:#3a2810; --bad:#ff8277; --bad-soft:#3d1a1d;
-    --glow:none; --nav-bg:var(--surface); --top-bg:var(--surface); --card-shadow:none;
+    --glow:none; --nav-bg:#05111f; --nav-ink:#ffffff; --nav-muted:#8aa1b7; --nav-hover:rgba(255,255,255,.05); --nav-active:rgba(255,255,255,.08);
+    --top-bg:var(--surface); --card-shadow:none;
     color-scheme:dark;
   }
 }
 :root[data-theme="dark"]{
-    --bg:#0b1d31; --surface:#0f2640; --ink:#eef3f7; --muted:#8fa6bb; --line:#1c3a5a;
-    --accent:#b2d235; --accent-soft:#16314f; --green:#b2d235; --green-soft:#1d3320;
-    --primary:#b2d235; --on-primary:#0b1d31; --orange:#ff9a2e;
+    --bg:#081627; --surface:#0e2238; --ink:#eaf1f7; --muted:#8aa1b7; --line:#1a3552;
+    --accent:#7fb8ec; --accent-soft:#132d49; --green:#b2d235; --green-soft:#1d3320;
+    --primary:#b2d235; --on-primary:#081627; --orange:#ff9a2e;
     --ok:#5fd394; --ok-soft:#0f3324; --warn:#ffae42; --warn-soft:#3a2810; --bad:#ff8277; --bad-soft:#3d1a1d;
-    --glow:none; --nav-bg:var(--surface); --top-bg:var(--surface); --card-shadow:none;
+    --glow:none; --nav-bg:#05111f; --nav-ink:#ffffff; --nav-muted:#8aa1b7; --nav-hover:rgba(255,255,255,.05); --nav-active:rgba(255,255,255,.08);
+    --top-bg:var(--surface); --card-shadow:none;
     color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -369,7 +372,7 @@ label.btn{cursor:pointer}
 
 /* ---- Animation d'ouverture ---- */
 .intro{position:fixed;inset:0;z-index:100;display:grid;place-items:center;align-content:center;gap:18px;overflow:hidden;cursor:pointer;
-  background:#0b1d31;color:#eaf2f8;font-family:var(--display);-webkit-user-select:none;user-select:none}
+  background:#024581;color:#eaf2f8;font-family:var(--display);-webkit-user-select:none;user-select:none}
 .intro-glow{position:absolute;inset:-20%;background:
   radial-gradient(40% 35% at 30% 35%, rgba(168,203,44,.16), transparent 70%),
   radial-gradient(45% 40% at 72% 60%, rgba(18,110,200,.35), transparent 70%);
@@ -591,3 +594,16 @@ html,body{overscroll-behavior:none;overflow-x:hidden;max-width:100%}
 @media (max-width:760px){ #logout .ico-out{display:block} #logout .lbl-out{display:none} .topbar h2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} }
 
 .intro-glow{display:none}
+
+/* ---- Menu marine ---- */
+.nav{background:var(--nav-bg);border-color:transparent}
+.nav a{color:var(--nav-muted)}
+.nav a:hover{background:var(--nav-hover)}
+.nav a[aria-current="page"]{background:var(--nav-active);color:var(--nav-ink)}
+.nav a[aria-current="page"] svg{color:#b2d235}
+.nav a .tag{background:transparent;border-color:rgba(255,255,255,.25);color:var(--nav-muted)}
+.nav .nbadge{box-shadow:0 0 0 2px var(--nav-bg)}
+.nav .brand-logo .on-light{display:none !important}
+.nav .brand-logo .on-dark{display:block !important}
+.nav a[aria-current="page"]{box-shadow:inset 3px 0 0 #b2d235}
+@media (max-width:760px){ .nav a[aria-current="page"]{box-shadow:inset 0 3px 0 #b2d235} }
