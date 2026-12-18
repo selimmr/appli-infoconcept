@@ -2196,7 +2196,31 @@ async function onActivity(payload) {
   if (current === "activite") go(); else { actUnread++; drawActBadge(); }
 }
 
+// Son InfoConcept : petit « ding-dong » montant joué quand une notification arrive, appli ouverte
+let audioCtx = null;
+function playChime() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const t0 = audioCtx.currentTime;
+    [[784, 0], [1047, 0.13], [1319, 0.26]].forEach(([f, d]) => {   // sol, do, mi
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = "sine"; o.frequency.value = f;
+      g.gain.setValueAtTime(0, t0 + d);
+      g.gain.linearRampToValueAtTime(0.18, t0 + d + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + d + 0.45);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(t0 + d); o.stop(t0 + d + 0.5);
+    });
+  } catch (e) {}
+}
+// Le son ne peut démarrer qu'après un premier toucher dans l'appli (règle des navigateurs)
+["pointerdown", "keydown"].forEach((ev) => window.addEventListener(ev, () => {
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {}
+}, { once: true, passive: true }));
+
 function showNotifCard(k, title, text, a) {
+  playChime();
   let stack = $("#notif-stack");
   if (!stack) { stack = document.createElement("div"); stack.id = "notif-stack"; stack.setAttribute("aria-live", "polite"); document.body.appendChild(stack); }
   const card = document.createElement("button");
