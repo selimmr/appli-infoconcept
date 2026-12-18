@@ -1,11 +1,11 @@
 /* Appli InfoConcept : DA tirée du logo (bleu marine, vert anis, point orange).
    Menu à gauche sur ordinateur, barre d'onglets en bas sur téléphone. */
 :root{
-  /* Couleurs « atelier » : fond papier, encre presque noire, bleu marine du logo en aplat.
-     Pas de dégradés ni de halos : le vert et l'orange du logo servent seulement de repères. */
-  --bg:#f3f2ee; --surface:#ffffff; --ink:#1d2125; --muted:#62676d; --line:#e2dfd8;
-  --accent:#024581; --accent-soft:#e7edf4; --green:#5d7b00; --green-soft:#eef2dd;
-  --primary:#024581; --on-primary:#ffffff; --orange:#d06a00;
+  /* DA « Marine & anis » : le bleu marine et le vert anis du logo, en aplats.
+     Pas de dégradés ni de halos ; l'orange du logo sert aux alertes. */
+  --bg:#f4f5f0; --surface:#ffffff; --ink:#0f2740; --muted:#5a6b7d; --line:#dde3e3;
+  --accent:#024581; --accent-soft:#e6eef6; --green:#6b8c00; --green-soft:#eef3dc;
+  --primary:#024581; --on-primary:#ffffff; --orange:#d97300;
   --ok:#1f7a45; --ok-soft:#e4f1e8; --warn:#9a5c00; --warn-soft:#f8efe0; --bad:#b42f2f; --bad-soft:#f8e6e4;
   --glow:none; --nav-bg:var(--surface); --top-bg:var(--surface); --card-shadow:none;
   --display:"Sora","Avenir Next","Segoe UI",sans-serif;
@@ -16,19 +16,19 @@
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
-    --bg:#141516; --surface:#1c1e20; --ink:#e8e7e3; --muted:#9a9c9e; --line:#2d3033;
-    --accent:#8fb6e3; --accent-soft:#222c36; --green:#a3c23a; --green-soft:#262c1a;
-    --primary:#8fb6e3; --on-primary:#0f1418; --orange:#e9944a;
-    --ok:#6cc08d; --ok-soft:#1b2c22; --warn:#e2a65a; --warn-soft:#30261a; --bad:#e8857c; --bad-soft:#35201f;
+    --bg:#0b1d31; --surface:#0f2640; --ink:#eef3f7; --muted:#8fa6bb; --line:#1c3a5a;
+    --accent:#b2d235; --accent-soft:#16314f; --green:#b2d235; --green-soft:#1d3320;
+    --primary:#b2d235; --on-primary:#0b1d31; --orange:#ff9a2e;
+    --ok:#5fd394; --ok-soft:#0f3324; --warn:#ffae42; --warn-soft:#3a2810; --bad:#ff8277; --bad-soft:#3d1a1d;
     --glow:none; --nav-bg:var(--surface); --top-bg:var(--surface); --card-shadow:none;
     color-scheme:dark;
   }
 }
 :root[data-theme="dark"]{
-    --bg:#141516; --surface:#1c1e20; --ink:#e8e7e3; --muted:#9a9c9e; --line:#2d3033;
-    --accent:#8fb6e3; --accent-soft:#222c36; --green:#a3c23a; --green-soft:#262c1a;
-    --primary:#8fb6e3; --on-primary:#0f1418; --orange:#e9944a;
-    --ok:#6cc08d; --ok-soft:#1b2c22; --warn:#e2a65a; --warn-soft:#30261a; --bad:#e8857c; --bad-soft:#35201f;
+    --bg:#0b1d31; --surface:#0f2640; --ink:#eef3f7; --muted:#8fa6bb; --line:#1c3a5a;
+    --accent:#b2d235; --accent-soft:#16314f; --green:#b2d235; --green-soft:#1d3320;
+    --primary:#b2d235; --on-primary:#0b1d31; --orange:#ff9a2e;
+    --ok:#5fd394; --ok-soft:#0f3324; --warn:#ffae42; --warn-soft:#3a2810; --bad:#ff8277; --bad-soft:#3d1a1d;
     --glow:none; --nav-bg:var(--surface); --top-bg:var(--surface); --card-shadow:none;
     color-scheme:dark;
 }
@@ -369,7 +369,7 @@ label.btn{cursor:pointer}
 
 /* ---- Animation d'ouverture ---- */
 .intro{position:fixed;inset:0;z-index:100;display:grid;place-items:center;align-content:center;gap:18px;overflow:hidden;cursor:pointer;
-  background:#0e2a47;color:#eaf2f8;font-family:var(--display);-webkit-user-select:none;user-select:none}
+  background:#0b1d31;color:#eaf2f8;font-family:var(--display);-webkit-user-select:none;user-select:none}
 .intro-glow{position:absolute;inset:-20%;background:
   radial-gradient(40% 35% at 30% 35%, rgba(168,203,44,.16), transparent 70%),
   radial-gradient(45% 40% at 72% 60%, rgba(18,110,200,.35), transparent 70%);
