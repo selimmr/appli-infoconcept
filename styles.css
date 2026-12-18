@@ -607,3 +607,6 @@ html,body{overscroll-behavior:none;overflow-x:hidden;max-width:100%}
 .nav .brand-logo .on-dark{display:block !important}
 .nav a[aria-current="page"]{box-shadow:inset 3px 0 0 #b2d235}
 @media (max-width:760px){ .nav a[aria-current="page"]{box-shadow:inset 0 3px 0 #b2d235} }
+/* Jours fériés dans le planning */
+.day.holiday{background:color-mix(in srgb,var(--orange) 7%,var(--surface));border-style:dashed}
+.hol-tag{align-self:flex-start;font-size:12px;font-weight:700;color:var(--warn);background:var(--surface);border:1px solid var(--line);border-radius:99px;padding:2px 9px}

@@ -46,6 +46,26 @@ const LEVEL = { ok: "OK", low: "Stock bas", out: "Rupture" };
 const level = (i) => (i.qty <= 0 ? "out" : i.qty < i.min_qty ? "low" : "ok");
 const DAYS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"];
 
+// Jours fériés en France (métropole), calculés pour n'importe quelle année
+const holidayCache = {};
+function holidaysOf(y) {
+  if (holidayCache[y]) return holidayCache[y];
+  // Dimanche de Pâques (algorithme de Meeus / Butcher)
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25),
+    g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4,
+    l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451),
+    month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  const easter = new Date(y, month - 1, day);
+  const plus = (n) => ymd(new Date(y, month - 1, day + n));
+  return (holidayCache[y] = {
+    [`${y}-01-01`]: "Jour de l'an", [plus(1)]: "Lundi de Pâques", [`${y}-05-01`]: "Fête du Travail",
+    [`${y}-05-08`]: "Victoire 1945", [plus(39)]: "Ascension", [plus(50)]: "Lundi de Pentecôte",
+    [`${y}-07-14`]: "Fête nationale", [`${y}-08-15`]: "Assomption", [`${y}-11-01`]: "Toussaint",
+    [`${y}-11-11`]: "Armistice 1918", [`${y}-12-25`]: "Noël",
+  });
+}
+const holidayOf = (ds) => holidaysOf(+ds.slice(0, 4))[ds] || "";
+
 function ymd(d) { // date locale -> "2026-11-23" (sans décalage UTC)
   const z = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
@@ -529,7 +549,9 @@ async function renderPlanning(view) {
     <div class="week">${DAYS.map((name, i) => {
       const d = addDays(mon, i), ds = ymd(d);
       const list = jobs.filter((j) => j.date === ds);
-      return `<div class="day ${ds === todayStr ? "today" : ""}"><h3>${name} <small>${fmtShort(d)}</small></h3>
+      const hol = holidayOf(ds);
+      return `<div class="day ${ds === todayStr ? "today" : ""} ${hol ? "holiday" : ""}"><h3>${name} <small>${fmtShort(d)}</small></h3>
+        ${hol ? `<div class="hol-tag">Férié · ${hol}</div>` : ""}
         ${list.length ? list.map((j) => `
           <button class="job ${j.status} tc" data-job="${j.id}" style="--tc:${colorOf(j.tech_id)}">
             <div class="row"><span class="t">${hhmm(j.time)}</span>${j.status === "done" && j.outcome ? `<span class="pill ${OUTCOME_CLASS[j.outcome]}">${OUTCOME[j.outcome]}</span>` : `<span class="pill ${j.status}">${STATUS[j.status]}</span>`}</div>
