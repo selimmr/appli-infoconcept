@@ -1,10 +1,12 @@
 /* Appli InfoConcept : DA tirée du logo (bleu marine, vert anis, point orange).
    Menu à gauche sur ordinateur, barre d'onglets en bas sur téléphone. */
 :root{
-  --bg:#f4f6f3; --surface:#ffffff; --ink:#10233a; --muted:#5b6b7c; --line:#dfe5e0;
-  --accent:#024581; --accent-soft:#e2ecf6; --green:#7a9a00; --green-soft:#eef5d6;
-  --primary:#024581; --on-primary:#ffffff; --orange:#ef7d00;
-  --ok:#1b8a4b; --ok-soft:#e3f4ea; --warn:#b26a00; --warn-soft:#fdf0dc; --bad:#c23131; --bad-soft:#fbe5e5;
+  /* Couleurs « atelier » : fond papier, encre presque noire, bleu marine du logo en aplat.
+     Pas de dégradés ni de halos : le vert et l'orange du logo servent seulement de repères. */
+  --bg:#f3f2ee; --surface:#ffffff; --ink:#1d2125; --muted:#62676d; --line:#e2dfd8;
+  --accent:#024581; --accent-soft:#e7edf4; --green:#5d7b00; --green-soft:#eef2dd;
+  --primary:#024581; --on-primary:#ffffff; --orange:#d06a00;
+  --ok:#1f7a45; --ok-soft:#e4f1e8; --warn:#9a5c00; --warn-soft:#f8efe0; --bad:#b42f2f; --bad-soft:#f8e6e4;
   --glow:none; --nav-bg:var(--surface); --top-bg:var(--surface); --card-shadow:none;
   --display:"Sora","Avenir Next","Segoe UI",sans-serif;
   --body:"Manrope","Avenir Next","Segoe UI",sans-serif;
@@ -14,26 +16,20 @@
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
-    --bg:#06182a; --surface:#0b2239; --ink:#eaf2f8; --muted:#8ea7bf; --line:#173a59;
-    --accent:#6cb6ff; --accent-soft:#0f3050; --green:#b2d235; --green-soft:#1c300c;
-    --primary:#a8cb2c; --on-primary:#05182a; --orange:#ff9a2e;
-    --ok:#5fd394; --ok-soft:#0f3324; --warn:#ffae42; --warn-soft:#3a2810; --bad:#ff8277; --bad-soft:#3d1a1d;
-    --glow:radial-gradient(900px 520px at -10% -10%, rgba(168,203,44,.10), transparent 60%), radial-gradient(900px 700px at 110% -20%, rgba(18,110,200,.28), transparent 60%);
-    --nav-bg:linear-gradient(180deg,#0a2540 0%,#051424 100%);
-    --top-bg:rgba(6,24,42,.78);
-    --card-shadow:0 1px 0 rgba(255,255,255,.04) inset, 0 10px 30px -18px rgba(0,0,0,.6);
+    --bg:#141516; --surface:#1c1e20; --ink:#e8e7e3; --muted:#9a9c9e; --line:#2d3033;
+    --accent:#8fb6e3; --accent-soft:#222c36; --green:#a3c23a; --green-soft:#262c1a;
+    --primary:#8fb6e3; --on-primary:#0f1418; --orange:#e9944a;
+    --ok:#6cc08d; --ok-soft:#1b2c22; --warn:#e2a65a; --warn-soft:#30261a; --bad:#e8857c; --bad-soft:#35201f;
+    --glow:none; --nav-bg:var(--surface); --top-bg:var(--surface); --card-shadow:none;
     color-scheme:dark;
   }
 }
 :root[data-theme="dark"]{
-    --bg:#06182a; --surface:#0b2239; --ink:#eaf2f8; --muted:#8ea7bf; --line:#173a59;
-    --accent:#6cb6ff; --accent-soft:#0f3050; --green:#b2d235; --green-soft:#1c300c;
-    --primary:#a8cb2c; --on-primary:#05182a; --orange:#ff9a2e;
-    --ok:#5fd394; --ok-soft:#0f3324; --warn:#ffae42; --warn-soft:#3a2810; --bad:#ff8277; --bad-soft:#3d1a1d;
-    --glow:radial-gradient(900px 520px at -10% -10%, rgba(168,203,44,.10), transparent 60%), radial-gradient(900px 700px at 110% -20%, rgba(18,110,200,.28), transparent 60%);
-    --nav-bg:linear-gradient(180deg,#0a2540 0%,#051424 100%);
-    --top-bg:rgba(6,24,42,.78);
-    --card-shadow:0 1px 0 rgba(255,255,255,.04) inset, 0 10px 30px -18px rgba(0,0,0,.6);
+    --bg:#141516; --surface:#1c1e20; --ink:#e8e7e3; --muted:#9a9c9e; --line:#2d3033;
+    --accent:#8fb6e3; --accent-soft:#222c36; --green:#a3c23a; --green-soft:#262c1a;
+    --primary:#8fb6e3; --on-primary:#0f1418; --orange:#e9944a;
+    --ok:#6cc08d; --ok-soft:#1b2c22; --warn:#e2a65a; --warn-soft:#30261a; --bad:#e8857c; --bad-soft:#35201f;
+    --glow:none; --nav-bg:var(--surface); --top-bg:var(--surface); --card-shadow:none;
     color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -194,23 +190,23 @@ tr.low td:first-child{box-shadow:inset 4px 0 0 var(--warn)}
 .login-card .brand-logo{height:76px;margin-bottom:4px}
 .login-card{border-top:4px solid var(--green)}
 .nav a[aria-current="page"]{box-shadow:inset 3px 0 0 var(--green)}
-.btn.primary:hover{filter:brightness(1.1)}
+.btn.primary:hover{filter:brightness(1.08)}
 .topbar .mini-logo{display:none;height:28px}
 @media (max-width:760px){ .topbar .mini-logo{display:block} .nav a[aria-current="page"]{box-shadow:inset 0 3px 0 var(--green)} }
 
 /* ---- Direction artistique ---- */
 h1,h2,h3,.tile b,.weeklabel{letter-spacing:-.02em}
 .nav{background:var(--nav-bg)}
-.topbar{background:var(--top-bg);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.topbar{background:var(--top-bg)}
 .topbar h2{font-weight:700}
 .tile,.panel,.day,.login-card,.modal{box-shadow:var(--card-shadow)}
 .tile{position:relative;overflow:hidden}
-.tile::before{content:"";position:absolute;left:0;top:0;right:0;height:3px;background:linear-gradient(90deg,var(--green),var(--accent));opacity:.85}
-.tile.alert::before{background:linear-gradient(90deg,var(--orange),var(--bad))}
-.tile.alert{border-left:1px solid var(--line)}
+.tile::before{content:none}
+.tile.alert{border-color:var(--orange)}
+
 .tile b{font-weight:700;font-size:30px}
 .panel h3{font-weight:600;display:flex;align-items:center;gap:8px}
-.panel h3::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--orange)}
+
 .nav a{font-weight:600}
 .nav a[aria-current="page"]{color:var(--ink)}
 .nav a[aria-current="page"] svg{color:var(--green)}
@@ -245,8 +241,8 @@ td small.muted{font-size:11px}
 .tile-btn:not(:disabled):hover{border-color:var(--accent)}
 .tile b{overflow-wrap:anywhere}
 .bar{height:6px;border-radius:99px;background:var(--bg);overflow:hidden;margin-top:8px}
-.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--green),var(--accent));border-radius:99px}
-.bar i.over{background:linear-gradient(90deg,var(--orange),var(--bad))}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:99px}
+.bar i.over{background:var(--bad)}
 .count-in{width:90px;padding:7px 9px;border-radius:8px;border:1px solid var(--line);background:var(--bg);text-align:right;font-family:var(--mono)}
 .toolbar .group select{width:auto}
 @media (max-width:760px){ .seg span{display:none} .acts .btn{padding:6px 9px} }
@@ -373,7 +369,7 @@ label.btn{cursor:pointer}
 
 /* ---- Animation d'ouverture ---- */
 .intro{position:fixed;inset:0;z-index:100;display:grid;place-items:center;align-content:center;gap:18px;overflow:hidden;cursor:pointer;
-  background:#04111f;color:#eaf2f8;font-family:var(--display);-webkit-user-select:none;user-select:none}
+  background:#0e2a47;color:#eaf2f8;font-family:var(--display);-webkit-user-select:none;user-select:none}
 .intro-glow{position:absolute;inset:-20%;background:
   radial-gradient(40% 35% at 30% 35%, rgba(168,203,44,.16), transparent 70%),
   radial-gradient(45% 40% at 72% 60%, rgba(18,110,200,.35), transparent 70%);
@@ -388,7 +384,7 @@ label.btn{cursor:pointer}
 .intro-hello{position:relative;display:grid;justify-items:center;gap:12px;font-size:clamp(20px,5.4vw,28px);font-weight:500;opacity:0;transform:translateY(10px);
   animation:introHello .6s 2s cubic-bezier(.2,.8,.2,1) forwards;font-family:var(--body)}
 .intro-hello b{font-family:var(--display);font-weight:700;color:#b2d235}
-.intro-line{width:0;height:3px;border-radius:99px;background:linear-gradient(90deg,#b2d235,#6cb6ff);animation:introLine .7s 2s ease-out forwards}
+.intro-line{width:0;height:3px;border-radius:99px;background:#b2d235;animation:introLine .7s 2s ease-out forwards}
 .intro-skip{position:absolute;bottom:calc(24px + env(safe-area-inset-bottom));font:500 12px var(--body);color:rgba(234,242,248,.4)}
 .intro.out{animation:introOut .6s cubic-bezier(.6,0,.4,1) forwards}
 @keyframes introLetter{to{opacity:1;transform:none}}
@@ -593,3 +589,5 @@ label.btn{cursor:pointer}
 html,body{overscroll-behavior:none;overflow-x:hidden;max-width:100%}
 #logout .ico-out{display:none;width:18px;height:18px}
 @media (max-width:760px){ #logout .ico-out{display:block} #logout .lbl-out{display:none} .topbar h2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} }
+
+.intro-glow{display:none}
