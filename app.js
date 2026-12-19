@@ -150,6 +150,13 @@ function renderNav() {
 }
 
 async function go() {
+  // Lien direct vers une intervention (#job=123), par exemple depuis une notification
+  const jm = location.hash.match(/^#job=(\d+)/);
+  if (jm) {
+    history.replaceState(null, "", "#planning");
+    await go();
+    return openJob(+jm[1]);
+  }
   const wanted = location.hash.slice(1) || "accueil";
   const mod = visibleModules().find((m) => m.id === wanted && !m.soon) || MODULES[0];
   current = mod.id;
@@ -2618,6 +2625,12 @@ $("#pending-logout").onclick = () => sb.auth.signOut();
 $("#logout").onclick = logout;
 $("#break-btn").onclick = openBreakStart;
 window.addEventListener("hashchange", () => { if (me && me.role !== "pending") go(); });
+// Notification touchée alors que l'appli était déjà ouverte : le service worker nous dit où aller
+navigator.serviceWorker?.addEventListener("message", (e) => {
+  if (e.data?.type === "open" && e.data.hash && me && me.role !== "pending") {
+    if (location.hash === e.data.hash) go(); else location.hash = e.data.hash;
+  }
+});
 
 // Lien « mot de passe oublié » reçu par e-mail : on demande le nouveau mot de passe avant d'ouvrir l'appli
 let recovering = /type=recovery/.test(location.hash);

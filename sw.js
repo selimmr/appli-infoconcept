@@ -1,7 +1,7 @@
 // Service worker : rend l'appli installable et garde l'interface en cache.
 // Les données (Supabase) ne sont jamais mises en cache : elles viennent toujours du serveur.
 // Quand tu modifies l'appli, augmente le numéro de version ci-dessous.
-const VERSION = "infoconcept-v34";
+const VERSION = "infoconcept-v35";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "config.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/logo-light.png", "icons/logo-dark.png"];
 
 self.addEventListener("install", (e) => {
@@ -49,7 +49,7 @@ self.addEventListener("notificationclick", (e) => {
   const hash = (e.notification.data && e.notification.data.url) || "";
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
     const c = list.find((x) => "focus" in x);
-    if (c) { if (hash && "navigate" in c) c.navigate(new URL("./" + hash, self.registration.scope).href).catch(() => {}); return c.focus(); }
+    if (c) { if (hash) c.postMessage({ type: "open", hash }); return c.focus(); }
     return self.clients.openWindow("./" + hash);
   }));
 });
