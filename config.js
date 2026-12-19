@@ -14,6 +14,9 @@ export const SUPABASE_ANON_KEY = "sb_publishable_gRRxVKl9XyNnAKkzRtpyFg_JiP4aau-
 //   "off"     -> InfoStock masqué (affiché « Bientôt »)
 export const STOCK_MODE = "simple";
 
+// Signature du client en fin d'intervention : mets true pour la remettre
+export const SIGNATURE_ENABLED = false;
+
 // Types d'intervention proposés dans le formulaire (modifiable librement)
 export const JOB_TYPES = [
   "Installation caisse",

@@ -7,6 +7,7 @@ const { SUPABASE_URL, SUPABASE_ANON_KEY, JOB_TYPES } = CFG;
 const STOCK_MODE = CFG.STOCK_MODE || (CFG.STOCK_ENABLED === false ? "simple" : "complet");
 const STOCK = STOCK_MODE === "complet";   // stock chiffré, pointage, matériel prévu
 const STOCK_LITE = STOCK_MODE === "simple"; // liste des produits + signalements
+const SIGN = CFG.SIGNATURE_ENABLED === true;  // signature du client (mise de côté pour l'instant)
 
 const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -685,7 +686,7 @@ function reportText(j, used, nPhotos = 0) {
     used.forEach((u) => lines.push(`- ${-u.qty} × ${u.items?.name || "article"}${u.items?.ref ? " (" + u.items.ref + ")" : ""}`));
   }
   if (j.extra_material) lines.push("", `*${STOCK ? "Hors stock" : "Matériel"} :* ${j.extra_material}`);
-  lines.push("", j.signature ? `Signé par ${j.signed_by || "le client"}` : "Non signé par le client");
+  if (SIGN || j.signature) lines.push("", j.signature ? `Signé par ${j.signed_by || "le client"}` : "Non signé par le client");
   if (nPhotos) lines.push(`${nPhotos} photo${nPhotos > 1 ? "s" : ""} dans la fiche de l'intervention`);
   return lines.join("\n");
 }
@@ -897,9 +898,9 @@ async function openJob(id) {
       <dl class="kv">
         <dt>Terminée</dt><dd>${j.done_at ? fmtDateTime(j.done_at) : "—"}</dd>
         <dt>Compte rendu</dt><dd class="pre">${esc(j.report || "—")}</dd>
-        <dt>Matériel</dt><dd>${used?.length ? `<ul class="used">${used.map((u) => `<li><b>${-u.qty} ×</b> ${esc(u.items?.name || "Article supprimé")}${u.items?.ref ? ` <span class="muted">(${esc(u.items.ref)})</span>` : ""}</li>`).join("")}</ul>` : "Aucun matériel du stock"}</dd>
+        ${!STOCK && !used?.length ? "" : `<dt>Matériel</dt><dd>${used?.length ? `<ul class="used">${used.map((u) => `<li><b>${-u.qty} ×</b> ${esc(u.items?.name || "Article supprimé")}${u.items?.ref ? ` <span class="muted">(${esc(u.items.ref)})</span>` : ""}</li>`).join("")}</ul>` : "Aucun matériel du stock"}</dd>`}
         ${j.extra_material ? `<dt>${STOCK ? "Hors stock" : "Matériel utilisé"}</dt><dd class="pre">${esc(j.extra_material)}</dd>` : ""}
-        <dt>Signature</dt><dd>${j.signature ? `<img class="sig-img" src="${esc(j.signature)}" alt="Signature du client"><div class="muted">Signé par ${esc(j.signed_by || "le client")}</div>` : "Non signée"}</dd>
+        ${!SIGN && !j.signature ? "" : `<dt>Signature</dt><dd>${j.signature ? `<img class="sig-img" src="${esc(j.signature)}" alt="Signature du client"><div class="muted">Signé par ${esc(j.signed_by || "le client")}</div>` : "Non signée"}</dd>`}
       </dl>
     </section>` : ""}
     <div class="foot">
@@ -961,15 +962,15 @@ async function openFinish(j) {
       </details>
     </fieldset>`}
 
-    <fieldset class="step"><legend>4. Signature du client <span class="muted">(facultatif)</span></legend>
+    ${!SIGN ? "" : `<fieldset class="step"><legend>4. Signature du client <span class="muted">(facultatif)</span></legend>
       <div class="sig-wrap"><canvas id="f-sig" aria-label="Zone de signature"></canvas><span class="sig-hint" id="f-sig-hint">Signer ici avec le doigt</span></div>
       <div class="sig-row">
         <input id="f-signer" placeholder="Nom du signataire" aria-label="Nom du signataire">
         <button type="button" class="btn small ghost" id="f-sig-clear">Effacer</button>
       </div>
-    </fieldset>
+    </fieldset>`}
 
-    <fieldset class="step"><legend>5. Photos <span class="muted">(facultatif)</span></legend>
+    <fieldset class="step"><legend>${SIGN ? 5 : 4}. Photos <span class="muted">(facultatif)</span></legend>
       <p class="muted" style="margin:0;font-size:13px">Avant / après, installation terminée, étiquette du matériel… Elles sont réduites automatiquement.</p>
       <div id="f-photos"></div>
     </fieldset>
@@ -1000,9 +1001,10 @@ async function openFinish(j) {
   }
   if (STOCK) makePicker($("#f-picker"), items, cart, { strict: true, emptyHint: "Si tu as utilisé autre chose, note-le dans « Matériel hors stock »." });
 
-  // --- Signature
-  const canvas = $("#f-sig"), ctx = canvas.getContext("2d");
+  // --- Signature (seulement si activée dans config.js)
+  const canvas = $("#f-sig") || document.createElement("canvas"), ctx = canvas.getContext("2d");
   let signed = false, drawing = false;
+  if (SIGN) {
   const fit = () => {
     const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
     canvas.width = r.width * dpr; canvas.height = r.height * dpr;
@@ -1019,6 +1021,7 @@ async function openFinish(j) {
   };
   canvas.onpointerup = canvas.onpointercancel = () => { drawing = false; };
   $("#f-sig-clear").onclick = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); signed = false; $("#f-sig-hint").hidden = false; };
+  }
 
   // --- Validation
   $("#f-cancel").onclick = closeModal;
@@ -2341,11 +2344,9 @@ const BADGES = [
   { id: "first", icon: "🚀", name: "Décollage", desc: "Première intervention du mois", goal: 1, val: (s) => s.done },
   { id: "ten", icon: "🔟", name: "Dix sur dix", desc: "10 interventions terminées", goal: 10, val: (s) => s.done },
   { id: "clean", icon: "🎯", name: "Sans faute", desc: "5 interventions, aucune « À revoir »", goal: 5, val: (s) => (s.arevoir ? 0 : s.done) },
-  { id: "labels", icon: "🏷️", name: "Roi de l'étiquette", desc: "3 interventions étiquettes électroniques", goal: 3, val: (s) => s.types["Étiquettes électroniques"] || 0 },
   { id: "pos", icon: "🧾", name: "Maître des caisses", desc: "3 installations de caisse", goal: 3, val: (s) => s.types["Installation caisse"] || 0 },
   { id: "net", icon: "📡", name: "Sorcier du Wi-Fi", desc: "3 interventions réseau", goal: 3, val: (s) => s.types["Réseau / Wi-Fi Unifi"] || 0 },
   { id: "photo", icon: "📸", name: "Paparazzi", desc: "10 photos ajoutées", goal: 10, val: (s) => s.photos },
-  { id: "sign", icon: "✍️", name: "Chasseur d'autographes", desc: "5 fiches signées par le client", goal: 5, val: (s) => s.signed },
   { id: "early", icon: "🌅", name: "Lève-tôt", desc: "Une intervention démarrée avant 8 h 30", goal: 1, val: (s) => s.early },
   { id: "lunch", icon: "🍔", name: "Fin gourmet", desc: "10 pauses déj prises", goal: 10, val: (s) => s.lunch },
   { id: "star", icon: "🔥", name: "Star du fil", desc: "10 réactions reçues", goal: 10, val: (s) => s.reactions, personal: true }
