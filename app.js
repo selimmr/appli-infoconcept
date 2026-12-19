@@ -28,6 +28,8 @@ const isAdmin = () => me?.role === "admin";
 const nameOf = (id) => profiles.find((p) => p.id === id)?.full_name || "Non attribué";
 const techs = () => profiles.filter((p) => p.role === "tech" || p.role === "admin");
 // Équipe d'une intervention : le technicien principal + ceux qui l'accompagnent
+// Poste / caisse concernée (utile chez un client avec plusieurs caisses)
+const typeLabel = (j) => j.type + (j.poste ? ` · ${j.poste}` : "");
 const crewOf = (j) => [j.tech_id, ...(j.mates || [])].filter((id, k, a) => id && a.indexOf(id) === k);
 const onJob = (j, uid) => j.tech_id === uid || (j.mates || []).includes(uid);
 const crewNames = (j) => crewOf(j).map(nameOf).join(" + ") || "Non attribué";
@@ -363,7 +365,7 @@ function openPhoto(job, photo, all) {
 async function fillJobHistory(j) {
   const box = $("#job-history");
   if (!box || !j.client) return;
-  const sel = "id, date, time, type, outcome, report, extra_material, tech_id, mates, status, client_id";
+  const sel = "*";
   const name = j.client.replace(/[%_\\]/g, (m) => "\\" + m);
   const queries = [sb.from("jobs").select(sel).eq("status", "done").ilike("client", name).neq("id", j.id).order("date", { ascending: false }).limit(3)];
   if (j.client_id) queries.push(sb.from("jobs").select(sel).eq("status", "done").eq("client_id", j.client_id).neq("id", j.id).order("date", { ascending: false }).limit(3));
@@ -375,7 +377,7 @@ async function fillJobHistory(j) {
   box.innerHTML = `<section class="hist-card"><h3>Derniers passages chez ${esc(j.client)}</h3>
     <ol class="hist">${past.map((p) => `<li><button type="button" class="hist-item" data-hist="${p.id}">
       <span class="hist-top"><b>${fmtLong(parseYmd(p.date))}</b><span class="pill ${OUTCOME_CLASS[p.outcome] || "done"}">${OUTCOME[p.outcome] || "Terminée"}</span></span>
-      <span class="hist-meta">${esc(p.type)} · ${esc(crewNames(p))}</span>
+      <span class="hist-meta">${esc(typeLabel(p))} · ${esc(crewNames(p))}</span>
       ${p.report ? `<span class="hist-rep">${esc(p.report.length > 140 ? p.report.slice(0, 140).trim() + "…" : p.report)}</span>` : ""}
       ${p.extra_material ? `<span class="hist-mat">Matériel : ${esc(p.extra_material)}</span>` : ""}
     </button></li>`).join("")}</ol></section>`;
@@ -530,7 +532,7 @@ async function renderHome(view) {
         <ul class="list">${mine.length ? mine.map((j) => `
           <li><button class="linkish" data-job="${j.id}">
             <span><b>${hhmm(j.time)}</b> · ${esc(j.client)}</span>
-            <span class="sub">${esc(j.type)} · ${esc(j.city)}</span>${isAdmin() || (j.mates || []).length ? crewHTML(j) : ""}
+            <span class="sub">${esc(typeLabel(j))} · ${esc(j.city)}</span>${isAdmin() || (j.mates || []).length ? crewHTML(j) : ""}
           </button><span class="pill ${j.status}">${STATUS[j.status]}</span></li>`).join("")
           : `<li class="empty">Rien de prévu aujourd'hui.</li>`}</ul>
       </div>
@@ -587,7 +589,7 @@ async function renderPlanning(view) {
           <button class="job ${j.status} tc" data-job="${j.id}" style="--tc:${colorOf(j.tech_id)}">
             <div class="row"><span class="t">${hhmm(j.time)}</span>${j.status === "done" && j.outcome ? `<span class="pill ${OUTCOME_CLASS[j.outcome]}">${OUTCOME[j.outcome]}</span>` : `<span class="pill ${j.status}">${STATUS[j.status]}</span>`}</div>
             <span class="c">${esc(j.client)}</span>
-            <span class="m">${esc(j.type)}${j.city ? " · " + esc(j.city) : ""}</span>
+            <span class="m">${esc(typeLabel(j))}${j.city ? " · " + esc(j.city) : ""}</span>
             ${STOCK && j.status !== "done" && j.job_items?.length ? `<span class="m kit">${j.job_items.reduce((s, x) => s + x.qty, 0)} article${j.job_items.reduce((s, x) => s + x.qty, 0) > 1 ? "s" : ""} à prévoir</span>` : ""}
             ${isAdmin() || (j.mates || []).length ? crewHTML(j) : ""}
           </button>`).join("") : `<div class="empty" style="padding:4px 2px">Rien de prévu</div>`}
@@ -675,7 +677,7 @@ function reportText(j, used, nPhotos = 0) {
     `*Client :* ${j.client}${addr ? " (" + addr + ")" : ""}`,
     `*Date :* ${parseYmd(j.date).toLocaleDateString("fr-FR")}${end ? `, terminée à ${end}` : ""}`,
     `*${crewOf(j).length > 1 ? "Techniciens" : "Technicien"} :* ${crewNames(j)}`,
-    `*Type :* ${j.type}`,
+    `*Type :* ${typeLabel(j)}`,
     `*Résultat :* ${j.outcome ? OUTCOME[j.outcome] : STATUS[j.status]}`,
     ``,
     `*Ce qui a été fait :*`,
@@ -884,6 +886,7 @@ async function openJob(id) {
       <dt>Adresse</dt><dd>${addr ? `${esc(addr)} · <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}" target="_blank" rel="noopener">Itinéraire</a>` : "—"}</dd>
       <dt>Téléphone</dt><dd>${j.phone ? `<a href="tel:${esc(j.phone.replace(/\s/g, ""))}">${esc(j.phone)}</a>` : "—"}</dd>
       <dt>Type</dt><dd>${esc(j.type)}</dd>
+      ${j.poste ? `<dt>Caisse / poste</dt><dd><b>${esc(j.poste)}</b></dd>` : ""}
       <dt>${crewOf(j).length > 1 ? "Techniciens" : "Technicien"}</dt><dd>${crewHTML(j)}</dd>
       <dt>Note</dt><dd>${esc(j.note || "—")}</dd>
     </dl>
@@ -916,7 +919,7 @@ async function openJob(id) {
   const ed = $("#m-edit"); if (ed) ed.onclick = () => openJobForm(j);
   const jc = $("#job-cli"); if (jc) jc.onclick = () => openClient(j.client_id);
   const ag = $("#m-again"); if (ag) ag.onclick = () => openJobForm(null, {
-    client: j.client, client_id: j.client_id, address: j.address, city: j.city, phone: j.phone, type: j.type, tech_id: j.tech_id, mates: j.mates || [],
+    client: j.client, client_id: j.client_id, address: j.address, city: j.city, phone: j.phone, type: j.type, poste: j.poste || "", tech_id: j.tech_id, mates: j.mates || [],
     date: ymd(addDays(new Date(), 1)), note: `Retour suite à l'intervention du ${parseYmd(j.date).toLocaleDateString("fr-FR")}${j.report ? " : " + j.report : ""}`
   });
   const st = $("#m-start"); if (st) st.onclick = async () => {
@@ -1067,6 +1070,9 @@ async function openJobForm(j = null, preset = {}) {
       <div class="field"><label for="nj-city">Ville</label><input id="nj-city" value="${esc(def.city)}"></div>
       <div class="field"><label for="nj-phone">Téléphone</label><input id="nj-phone" type="tel" value="${esc(def.phone)}"></div>
       <div class="field"><label for="nj-type">Type</label><select id="nj-type">${(JOB_TYPES.includes(def.type) ? JOB_TYPES : [def.type, ...JOB_TYPES]).map((t) => `<option ${t === def.type ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></div>
+      <div class="field"><label for="nj-poste">Caisse / poste concerné <span class="muted">(facultatif)</span></label>
+        <input id="nj-poste" list="nj-postes" value="${esc(def.poste || "")}" placeholder="Ex. Caisse 2, Bureau, Toutes les caisses">
+        <datalist id="nj-postes">${["Caisse 1", "Caisse 2", "Caisse 3", "Caisse 4", "Toutes les caisses", "Bureau / poste admin", "Serveur"].map((x) => `<option value="${x}">`).join("")}</datalist></div>
       <div class="field"><label for="nj-date">Date</label><input id="nj-date" type="date" value="${def.date}"></div>
       <div class="field"><label for="nj-time">Heure</label><input id="nj-time" type="time" value="${hhmm(def.time)}"></div>
     </div>
@@ -1141,6 +1147,8 @@ async function openJobForm(j = null, preset = {}) {
       time: $("#nj-time").value || "09:00", tech_id: $("#nj-tech").value || null, note: $("#nj-note").value.trim()
     };
     if (hasClients()) row.client_id = clientId;   // seulement si le fichier clients est installé
+    const poste = $("#nj-poste").value.trim();
+    if (poste || (j && "poste" in j)) row.poste = poste;   // colonne ajoutée par 22-poste-caisse.sql
     const team = $("#nj-mates").hidden ? [] : [...mates].filter((id) => id !== row.tech_id);
     if (team.length || (j && "mates" in j)) row.mates = team;   // colonne ajoutée par 17-equipe-couleurs.sql
     if (!$("#nj-mates").hidden && !team.length) return ($("#nj-err").textContent = "Choisis le ou les collègues qui l'accompagnent, ou coche « Seul ».");
@@ -2006,7 +2014,7 @@ async function openClient(id) {
   const jobs = [...new Map([...(a.data || []), ...(b.data || [])].map((j) => [j.id, j])).values()]
     .sort((x, y) => (y.date + y.time).localeCompare(x.date + x.time));
   box.innerHTML = jobs.length ? `<ul class="cli-jobl">${jobs.map((j) => `<li><button data-job="${j.id}">
-      <span>${fmtLong(parseYmd(j.date))} · ${esc(j.type)}</span>
+      <span>${fmtLong(parseYmd(j.date))} · ${esc(typeLabel(j))}</span>
       <span class="muted">${esc(crewNames(j))}</span>
       <span class="pill ${j.status === "done" && j.outcome ? OUTCOME_CLASS[j.outcome] : j.status}">${j.status === "done" && j.outcome ? OUTCOME[j.outcome] : STATUS[j.status]}</span></button></li>`).join("")}</ul>`
     : `<p class="muted" style="margin:0">Aucune intervention pour ce client.</p>`;
