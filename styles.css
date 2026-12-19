@@ -610,3 +610,22 @@ html,body{overscroll-behavior:none;overflow-x:hidden;max-width:100%}
 /* Jours fériés dans le planning */
 .day.holiday{background:color-mix(in srgb,var(--orange) 7%,var(--surface));border-style:dashed}
 .hol-tag{align-self:flex-start;font-size:12px;font-weight:700;color:var(--warn);background:var(--surface);border:1px solid var(--line);border-radius:99px;padding:2px 9px}
+
+/* ---------- Derniers passages chez le client ---------- */
+.hist-card h3{font-family:var(--display);font-size:15px;margin:14px 0 8px}
+.hist{list-style:none;margin:0;padding:0;display:grid;gap:6px;border-left:2px solid var(--line);padding-left:10px}
+.hist-item{width:100%;text-align:left;display:grid;gap:3px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;color:var(--ink);cursor:pointer}
+.hist-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.hist-meta{font-size:13px;color:var(--muted)}
+.hist-rep{font-size:13.5px}
+.hist-mat{font-size:12.5px;color:var(--muted)}
+
+/* ---------- Survol : les éléments cliquables se soulèvent légèrement ---------- */
+@media (hover:hover) and (prefers-reduced-motion:no-preference){
+  .nav a,.job,.tile,.cli-row,.prod,.hist-item,.cli-jobl button,.btn,.chip,.mate{transition:transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .18s ease,background-color .15s ease,border-color .15s ease}
+  .nav a:hover{transform:translateY(-2px)}
+  .job:hover,.cli-row:hover,.prod:hover,.hist-item:hover,.cli-jobl button:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(2,32,64,.12)}
+  .tile:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(2,32,64,.10)}
+  .btn:hover,.chip:hover,.mate:hover{transform:translateY(-1px)}
+  .nav a:active,.job:active,.cli-row:active,.btn:active,.hist-item:active{transform:translateY(0);box-shadow:none}
+}

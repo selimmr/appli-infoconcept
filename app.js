@@ -358,6 +358,29 @@ function openPhoto(job, photo, all) {
 }
 
 // Section photos + réactions reçues dans la fiche d'intervention
+// « Derniers passages » : les 3 dernières interventions terminées chez ce client, en un coup d'œil
+async function fillJobHistory(j) {
+  const box = $("#job-history");
+  if (!box || !j.client) return;
+  const sel = "id, date, time, type, outcome, report, extra_material, tech_id, mates, status, client_id";
+  const name = j.client.replace(/[%_\\]/g, (m) => "\\" + m);
+  const queries = [sb.from("jobs").select(sel).eq("status", "done").ilike("client", name).neq("id", j.id).order("date", { ascending: false }).limit(3)];
+  if (j.client_id) queries.push(sb.from("jobs").select(sel).eq("status", "done").eq("client_id", j.client_id).neq("id", j.id).order("date", { ascending: false }).limit(3));
+  const res = await Promise.all(queries);
+  if (!$("#job-history")) return;
+  const past = [...new Map(res.flatMap((r) => r.data || []).map((x) => [x.id, x])).values()]
+    .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time)).slice(0, 3);
+  if (!past.length) { box.innerHTML = `<section class="hist-card"><h3>Derniers passages</h3><p class="muted" style="margin:0;font-size:14px">Premier passage chez ce client.</p></section>`; return; }
+  box.innerHTML = `<section class="hist-card"><h3>Derniers passages chez ${esc(j.client)}</h3>
+    <ol class="hist">${past.map((p) => `<li><button type="button" class="hist-item" data-hist="${p.id}">
+      <span class="hist-top"><b>${fmtLong(parseYmd(p.date))}</b><span class="pill ${OUTCOME_CLASS[p.outcome] || "done"}">${OUTCOME[p.outcome] || "Terminée"}</span></span>
+      <span class="hist-meta">${esc(p.type)} · ${esc(crewNames(p))}</span>
+      ${p.report ? `<span class="hist-rep">${esc(p.report.length > 140 ? p.report.slice(0, 140).trim() + "…" : p.report)}</span>` : ""}
+      ${p.extra_material ? `<span class="hist-mat">Matériel : ${esc(p.extra_material)}</span>` : ""}
+    </button></li>`).join("")}</ol></section>`;
+  box.querySelectorAll("[data-hist]").forEach((b) => (b.onclick = () => openJob(+b.dataset.hist)));
+}
+
 async function fillJobExtras(j, canAct) {
   const box = $("#job-photos");
   if (!box) return;
@@ -865,6 +888,7 @@ async function openJob(id) {
     </dl>
     ${!done && planned?.length ? `<section class="planned-card"><h3>Matériel à prévoir</h3><ul class="used">${planned.map((p) =>
       `<li><b>${p.qty} ×</b> ${esc(p.items?.name || "Article supprimé")}${p.items?.location ? ` <span class="loc">${esc(p.items.location)}</span>` : ""}</li>`).join("")}</ul></section>` : ""}
+    <div id="job-history"></div>
     <div id="job-reacts"></div>
     <div id="job-photos"></div>
     ${done ? `
@@ -904,6 +928,7 @@ async function openJob(id) {
   const fi = $("#m-finish"); if (fi) fi.onclick = () => openFinish(j);
   const sh = $("#m-share"); if (sh) sh.onclick = () => openShare(j.id);
   fillJobExtras(j, canAct);
+  fillJobHistory(j).catch(() => {});
 }
 
 async function openFinish(j) {
