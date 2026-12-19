@@ -2565,7 +2565,7 @@ async function startApp(user) {
   loadUnread().catch(() => {});
   primeMyJobs().catch(() => {});
   setupPush();
-  go();
+  go().then(checkPendingOpen);
 }
 
 $("#login-form").addEventListener("submit", async (e) => {
@@ -2626,11 +2626,23 @@ $("#logout").onclick = logout;
 $("#break-btn").onclick = openBreakStart;
 window.addEventListener("hashchange", () => { if (me && me.role !== "pending") go(); });
 // Notification touchée alors que l'appli était déjà ouverte : le service worker nous dit où aller
-navigator.serviceWorker?.addEventListener("message", (e) => {
-  if (e.data?.type === "open" && e.data.hash && me && me.role !== "pending") {
-    if (location.hash === e.data.hash) go(); else location.hash = e.data.hash;
-  }
-});
+async function checkPendingOpen() {
+  if (!me || me.role === "pending" || !("caches" in window)) return;
+  try {
+    const c = await caches.open("ic-open");
+    const key = new URL("pending-open", location.href.split("#")[0]).href;
+    const r = await c.match(key);
+    if (!r) return;
+    await c.delete(key);
+    const { hash, t } = await r.json();
+    if (!hash || Date.now() - t > 10 * 60 * 1000) return;
+    if (location.hash === hash) go(); else location.hash = hash;
+  } catch (e) {}
+}
+navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.type === "open") checkPendingOpen(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkPendingOpen(); });
+window.addEventListener("focus", checkPendingOpen);
+window.addEventListener("pageshow", checkPendingOpen);
 
 // Lien « mot de passe oublié » reçu par e-mail : on demande le nouveau mot de passe avant d'ouvrir l'appli
 let recovering = /type=recovery/.test(location.hash);

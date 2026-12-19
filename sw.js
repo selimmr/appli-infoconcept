@@ -1,7 +1,7 @@
 // Service worker : rend l'appli installable et garde l'interface en cache.
 // Les données (Supabase) ne sont jamais mises en cache : elles viennent toujours du serveur.
 // Quand tu modifies l'appli, augmente le numéro de version ci-dessous.
-const VERSION = "infoconcept-v35";
+const VERSION = "infoconcept-v36";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "config.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/logo-light.png", "icons/logo-dark.png"];
 
 self.addEventListener("install", (e) => {
@@ -10,7 +10,7 @@ self.addEventListener("install", (e) => {
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== "ic-open").map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -43,13 +43,20 @@ self.addEventListener("push", (e) => {
   }));
 });
 
-// Toucher une notification rouvre l'appli (sur le bon onglet si indiqué)
+// Toucher une notification rouvre l'appli sur la bonne fiche.
+// La destination est aussi notée dans un petit cache : l'appli la relit en revenant au premier plan
+// (sur iPhone, une appli en veille ne reçoit pas toujours le message tout de suite).
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   const hash = (e.notification.data && e.notification.data.url) || "";
-  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+  e.waitUntil((async () => {
+    if (hash) {
+      const c = await caches.open("ic-open");
+      await c.put(new URL("pending-open", self.registration.scope).href, new Response(JSON.stringify({ hash, t: Date.now() })));
+    }
+    const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const c = list.find((x) => "focus" in x);
     if (c) { if (hash) c.postMessage({ type: "open", hash }); return c.focus(); }
     return self.clients.openWindow("./" + hash);
-  }));
+  })());
 });
