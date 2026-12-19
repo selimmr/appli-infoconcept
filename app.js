@@ -293,18 +293,35 @@ function openBreakStart() {
 const MAX_PHOTOS = 10;
 
 // Réduit la photo (1600 px max, JPEG) pour économiser l'espace de stockage
-async function compressImage(file, max = 1600, quality = 0.75) {
-  const img = await new Promise((res, rej) => {
-    const url = URL.createObjectURL(file), im = new Image();
-    im.onload = () => { URL.revokeObjectURL(url); res(im); };
-    im.onerror = () => { URL.revokeObjectURL(url); rej(new Error("Image illisible")); };
-    im.src = url;
-  });
-  const r = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-  const c = document.createElement("canvas");
-  c.width = Math.round(img.naturalWidth * r); c.height = Math.round(img.naturalHeight * r);
-  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-  return await new Promise((res) => c.toBlob(res, "image/jpeg", quality));
+// Compression automatique de chaque photo avant l'envoi : 1600 px max, JPEG,
+// qualité baissée petit à petit jusqu'à passer sous ~300 Ko (une photo de téléphone fait 3 à 5 Mo).
+const PHOTO_TARGET = 300 * 1024;
+async function compressImage(file, max = 1600, quality = 0.78) {
+  let src;
+  try { src = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+  catch (e) {
+    src = await new Promise((res, rej) => {
+      const url = URL.createObjectURL(file), im = new Image();
+      im.onload = () => { URL.revokeObjectURL(url); res(im); };
+      im.onerror = () => { URL.revokeObjectURL(url); rej(new Error("Image illisible")); };
+      im.src = url;
+    });
+  }
+  const w0 = src.width || src.naturalWidth, h0 = src.height || src.naturalHeight;
+  const encode = (size, q) => {
+    const r = Math.min(1, size / Math.max(w0, h0));
+    const c = document.createElement("canvas");
+    c.width = Math.round(w0 * r); c.height = Math.round(h0 * r);
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);   // fond blanc (PNG transparents)
+    ctx.drawImage(src, 0, 0, c.width, c.height);
+    return new Promise((res) => c.toBlob(res, "image/jpeg", q));
+  };
+  let blob = await encode(max, quality);
+  for (const q of [0.68, 0.6, 0.52]) { if (blob.size <= PHOTO_TARGET) break; blob = await encode(max, q); }
+  if (blob.size > PHOTO_TARGET * 1.6) blob = await encode(1280, 0.6);   // photo très détaillée : on réduit encore
+  try { src.close?.(); } catch (e) {}
+  return blob;
 }
 
 async function uploadPhotos(jobId, blobs, onProgress = () => {}) {
