@@ -629,3 +629,5 @@ html,body{overscroll-behavior:none;overflow-x:hidden;max-width:100%}
   .btn:hover,.chip:hover,.mate:hover{transform:translateY(-1px)}
   .nav a:active,.job:active,.cli-row:active,.btn:active,.hist-item:active{transform:translateY(0);box-shadow:none}
 }
+.hint{font-size:13px;color:var(--muted)}
+.hb .hv{white-space:nowrap}

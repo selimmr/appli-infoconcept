@@ -30,6 +30,20 @@ const techs = () => profiles.filter((p) => p.role === "tech" || p.role === "admi
 // Équipe d'une intervention : le technicien principal + ceux qui l'accompagnent
 // Poste / caisse concernée (utile chez un client avec plusieurs caisses)
 const typeLabel = (j) => j.type + (j.poste ? ` · ${j.poste}` : "");
+// ---------- Durée des interventions ----------
+const durMin = (j) => (j.started_at && j.done_at) ? Math.round((new Date(j.done_at) - new Date(j.started_at)) / 6e4) : null;
+const okDur = (m) => m != null && m >= 5 && m <= 12 * 60;   // on écarte les oublis (démarrée la veille, terminée en 1 min…)
+const fmtDur = (m) => m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? " " + String(m % 60).padStart(2, "0") : ""}`;
+const median = (a) => { const b = [...a].sort((x, y) => x - y); const k = b.length >> 1; return b.length % 2 ? b[k] : Math.round((b[k - 1] + b[k]) / 2); };
+const estCache = {};
+// Durée habituelle d'un type d'intervention : médiane des 40 dernières terminées (au moins 3)
+async function estimateFor(type) {
+  if (estCache[type] !== undefined) return estCache[type];
+  const { data } = await sb.from("jobs").select("started_at, done_at").eq("type", type).eq("status", "done").order("done_at", { ascending: false }).limit(40);
+  const mins = (data || []).map(durMin).filter(okDur);
+  return (estCache[type] = mins.length >= 3 ? { min: median(mins), n: mins.length } : null);
+}
+
 const crewOf = (j) => [j.tech_id, ...(j.mates || [])].filter((id, k, a) => id && a.indexOf(id) === k);
 const onJob = (j, uid) => j.tech_id === uid || (j.mates || []).includes(uid);
 const crewNames = (j) => crewOf(j).map(nameOf).join(" + ") || "Non attribué";
@@ -883,6 +897,7 @@ async function openJob(id) {
       <span class="pill ${done && j.outcome ? OUTCOME_CLASS[j.outcome] : j.status}">${done && j.outcome ? OUTCOME[j.outcome] : STATUS[j.status]}</span></div>
     <dl class="kv">
       <dt>Quand</dt><dd>${fmtLong(parseYmd(j.date))} à ${hhmm(j.time)}</dd>
+      <dt>Durée</dt><dd id="job-dur">${okDur(durMin(j)) ? `<b>${fmtDur(durMin(j))}</b> <span class="muted">(réelle)</span>` : j.status === "doing" && j.started_at ? `en cours depuis ${hhmm(new Date(j.started_at).toTimeString())}` : `<span class="muted">…</span>`}</dd>
       <dt>Adresse</dt><dd>${addr ? `${esc(addr)} · <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}" target="_blank" rel="noopener">Itinéraire</a>` : "—"}</dd>
       <dt>Téléphone</dt><dd>${j.phone ? `<a href="tel:${esc(j.phone.replace(/\s/g, ""))}">${esc(j.phone)}</a>` : "—"}</dd>
       <dt>Type</dt><dd>${esc(j.type)}</dd>
@@ -933,6 +948,10 @@ async function openJob(id) {
   const sh = $("#m-share"); if (sh) sh.onclick = () => openShare(j.id);
   fillJobExtras(j, canAct);
   fillJobHistory(j).catch(() => {});
+  if (!okDur(durMin(j))) estimateFor(j.type).then((e) => {
+    const d = $("#job-dur"); if (!d || j.status === "doing") return;
+    d.innerHTML = e ? `environ <b>${fmtDur(e.min)}</b> <span class="muted">(habituel pour ce type, sur ${e.n} interventions)</span>` : `<span class="muted">pas encore assez d'historique pour estimer</span>`;
+  }).catch(() => {});
 }
 
 async function openFinish(j) {
@@ -1070,6 +1089,7 @@ async function openJobForm(j = null, preset = {}) {
       <div class="field"><label for="nj-city">Ville</label><input id="nj-city" value="${esc(def.city)}"></div>
       <div class="field"><label for="nj-phone">Téléphone</label><input id="nj-phone" type="tel" value="${esc(def.phone)}"></div>
       <div class="field"><label for="nj-type">Type</label><select id="nj-type">${(JOB_TYPES.includes(def.type) ? JOB_TYPES : [def.type, ...JOB_TYPES]).map((t) => `<option ${t === def.type ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></div>
+      <p class="hint" id="nj-est" style="grid-column:1/-1;margin:-4px 0 0"></p>
       <div class="field"><label for="nj-poste">Caisse / poste concerné <span class="muted">(facultatif)</span></label>
         <input id="nj-poste" list="nj-postes" value="${esc(def.poste || "")}" placeholder="Ex. Caisse 2, Bureau, Toutes les caisses">
         <datalist id="nj-postes">${["Caisse 1", "Caisse 2", "Caisse 3", "Caisse 4", "Toutes les caisses", "Bureau / poste admin", "Serveur"].map((x) => `<option value="${x}">`).join("")}</datalist></div>
@@ -1095,6 +1115,10 @@ async function openJobForm(j = null, preset = {}) {
       <button class="btn ghost" id="nj-cancel">Annuler</button>
       <button class="btn primary" id="nj-ok">${j ? "Enregistrer" : "Ajouter au planning"}</button>
     </div>`);
+
+  // Durée habituelle du type choisi
+  const showEst = () => estimateFor($("#nj-type").value).then((e) => { const h = $("#nj-est"); if (h) h.textContent = e ? `Durée habituelle pour ce type : environ ${fmtDur(e.min)}.` : ""; }).catch(() => {});
+  $("#nj-type").addEventListener("change", showEst); showEst();
 
   // Collègues qui accompagnent le technicien principal
   const mates = new Set(def.mates || []);
@@ -2483,6 +2507,13 @@ async function renderDashboard(view) {
 
       <div class="panel"><h3>Types d'intervention</h3>${hbar(byType)}</div>
       <div class="panel"><h3>Clients les plus suivis</h3>${hbar(byClient)}</div>
+      <div class="panel wide"><h3>Durée habituelle par type</h3>${(() => {
+        const g = {}; done.forEach((j) => { const m = durMin(j); if (okDur(m)) (g[j.type] = g[j.type] || []).push(m); });
+        const rows = Object.entries(g).map(([t, a]) => [t, median(a), a.length]).sort((a, b) => b[1] - a[1]);
+        return rows.length ? `<div class="hbars">${(() => { const max = Math.max(...rows.map((r) => r[1])); return rows.map(([t, m, n]) => `<div class="hb" title="${esc(t)} : ${fmtDur(m)} (sur ${n})"><span class="hl">${esc(t)}</span><span class="ht"><i style="width:${(m / max) * 100}%"></i></span><span class="hv">${fmtDur(m)}</span></div>`).join(""); })()}</div>
+          <p class="muted" style="margin:8px 0 0;font-size:13px">Temps entre « Démarrer » et « Terminer », valeur du milieu sur le mois.</p>`
+          : `<p class="empty">Pas encore d'interventions démarrées et terminées dans l'appli ce mois-ci.</p>`;
+      })()}</div>
 
       ${!STOCK ? "" : `<div class="panel wide"><h3>Matériel le plus posé chez les clients</h3>
         <div class="tablewrap"><table><thead><tr><th>Article</th><th class="r">Quantité</th><th class="r">Valeur HT</th></tr></thead>
@@ -2659,7 +2690,7 @@ $("#pending-refresh").onclick = async () => {
 $("#pending-logout").onclick = () => sb.auth.signOut();
 $("#logout").onclick = logout;
 $("#break-btn").onclick = openBreakStart;
-window.addEventListener("hashchange", () => { if (me && me.role !== "pending") go(); });
+window.addEventListener("hashchange", () => { if (me && me.role !== "pending") { if (!/^#job=/.test(location.hash)) closeModal(); go(); } });
 // Notification touchée alors que l'appli était déjà ouverte : le service worker nous dit où aller
 async function checkPendingOpen() {
   if (!me || me.role === "pending" || !("caches" in window)) return;
