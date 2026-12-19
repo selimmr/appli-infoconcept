@@ -1066,7 +1066,7 @@ async function openJobForm(j = null, preset = {}) {
       <div class="field"><label for="nj-address">Adresse</label><input id="nj-address" value="${esc(def.address)}"></div>
       <div class="field"><label for="nj-city">Ville</label><input id="nj-city" value="${esc(def.city)}"></div>
       <div class="field"><label for="nj-phone">Téléphone</label><input id="nj-phone" type="tel" value="${esc(def.phone)}"></div>
-      <div class="field"><label for="nj-type">Type</label><select id="nj-type">${JOB_TYPES.map((t) => `<option ${t === def.type ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></div>
+      <div class="field"><label for="nj-type">Type</label><select id="nj-type">${(JOB_TYPES.includes(def.type) ? JOB_TYPES : [def.type, ...JOB_TYPES]).map((t) => `<option ${t === def.type ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></div>
       <div class="field"><label for="nj-date">Date</label><input id="nj-date" type="date" value="${def.date}"></div>
       <div class="field"><label for="nj-time">Heure</label><input id="nj-time" type="time" value="${hhmm(def.time)}"></div>
     </div>
@@ -1125,7 +1125,8 @@ async function openJobForm(j = null, preset = {}) {
     loadKits().then((kits) => makeKitBar($("#nj-kits"), kits, allItems, planCart, (k, posts) => {
       makePicker($("#nj-picker"), allItems, planCart, { reserved: res.map });
       const typeSel = $("#nj-type");
-      if (typeSel && [...typeSel.options].some((o) => o.value === "Installation caisse")) typeSel.value = "Installation caisse";
+      const want = k.multi ? "Installation multicaisse" : "Installation monocaisse";
+      if (typeSel && [...typeSel.options].some((o) => o.value === want)) typeSel.value = want;
       const note = $("#nj-note");
       if (note && !note.value.trim()) note.value = k.multi ? `${k.name} · ${posts} postes` : k.name;
       toast(`${k.name} ajouté${k.multi ? ` (${posts} postes)` : ""}`);
@@ -2344,7 +2345,7 @@ const BADGES = [
   { id: "first", icon: "🚀", name: "Décollage", desc: "Première intervention du mois", goal: 1, val: (s) => s.done },
   { id: "ten", icon: "🔟", name: "Dix sur dix", desc: "10 interventions terminées", goal: 10, val: (s) => s.done },
   { id: "clean", icon: "🎯", name: "Sans faute", desc: "5 interventions, aucune « À revoir »", goal: 5, val: (s) => (s.arevoir ? 0 : s.done) },
-  { id: "pos", icon: "🧾", name: "Maître des caisses", desc: "3 installations de caisse", goal: 3, val: (s) => s.types["Installation caisse"] || 0 },
+  { id: "pos", icon: "🧾", name: "Maître des caisses", desc: "3 installations de caisse", goal: 3, val: (s) => (s.types["Installation monocaisse"] || 0) + (s.types["Installation multicaisse"] || 0) + (s.types["Installation caisse"] || 0) },
   { id: "net", icon: "📡", name: "Sorcier du Wi-Fi", desc: "3 interventions réseau", goal: 3, val: (s) => s.types["Réseau / Wi-Fi Unifi"] || 0 },
   { id: "photo", icon: "📸", name: "Paparazzi", desc: "10 photos ajoutées", goal: 10, val: (s) => s.photos },
   { id: "early", icon: "🌅", name: "Lève-tôt", desc: "Une intervention démarrée avant 8 h 30", goal: 1, val: (s) => s.early },

@@ -19,9 +19,15 @@ export const SIGNATURE_ENABLED = false;
 
 // Types d'intervention proposés dans le formulaire (modifiable librement)
 export const JOB_TYPES = [
-  "Installation caisse",
-  "Étiquettes électroniques",
-  "Imprimante",
+  "Installation monocaisse",
+  "Installation multicaisse",
+  "Panne caisse / PC",
+  "PC : lenteur, RAM, disque dur",
+  "Panne imprimante",
+  "Panne balance",
+  "Panne afficheur",
+  "Panne tiroir-caisse",
+  "Panne TPE / douchette",
   "Réseau / Wi-Fi Unifi",
   "Onduleur / serveur",
   "Dépannage logiciel",
