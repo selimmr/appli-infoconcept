@@ -652,7 +652,7 @@ async function loadGuides(force = false) {
 function guideHTML(t) {
   const out = []; let code = null, list = null;
   const inline = (x) => esc(x).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
-  const flush = () => { if (list) { out.push(`<${list.t}>${list.items.map((i) => `<li>${inline(i)}</li>`).join("")}</${list.t}>`); list = null; } };
+  const flush = () => { if (list) { out.push(`<${list.t}${list.start > 1 ? ` start="${list.start}"` : ""}>${list.items.map((i) => `<li>${inline(i)}</li>`).join("")}</${list.t}>`); list = null; } };
   for (const line of String(t || "").split("\n")) {
     if (line.trim().startsWith("```")) {
       if (code) { out.push(`<div class="g-code"><pre>${esc(code.join("\n"))}</pre><button type="button" class="btn small ghost g-copy">Copier</button></div>`); code = null; }
@@ -661,7 +661,7 @@ function guideHTML(t) {
     }
     if (code) { code.push(line); continue; }
     const ul = line.match(/^\s*-\s+(.*)/), ol = line.match(/^\s*\d+\.\s+(.*)/);
-    if (ul || ol) { const tg = ul ? "ul" : "ol"; if (!list || list.t !== tg) { flush(); list = { t: tg, items: [] }; } list.items.push((ul || ol)[1]); continue; }
+    if (ul || ol) { const tg = ul ? "ul" : "ol"; if (!list || list.t !== tg) { flush(); list = { t: tg, items: [], start: ol ? parseInt(line, 10) : 1 }; } list.items.push((ul || ol)[1]); continue; }
     flush();
     if (line.trim()) out.push(`<p>${inline(line)}</p>`);
   }
