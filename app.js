@@ -392,6 +392,15 @@ function openPhoto(job, photo, all) {
 }
 
 // Section photos + réactions reçues dans la fiche d'intervention
+// Infos d'accès : la note interne de la fiche client (code, interlocuteur, horaires…)
+async function fillJobAccess(j) {
+  const list = await loadClients().catch(() => null);
+  if (!list || !$("#job-access")) return;
+  const c = list.find((x) => x.id === j.client_id) || list.find((x) => norm(x.name) === norm(j.client));
+  if (!c?.note) return;
+  $("#job-access").innerHTML = `<section class="access-card"><b>Infos d'accès · ${esc(c.name)}</b><p>${esc(c.note)}</p></section>`;
+}
+
 // « Derniers passages » : les 3 dernières interventions terminées chez ce client, en un coup d'œil
 async function fillJobHistory(j) {
   const box = $("#job-history");
@@ -518,6 +527,38 @@ function onReaction(payload) {
 // =====================================================================
 //  Accueil
 // =====================================================================
+// « Ma journée » : les interventions du jour du technicien, dans l'ordre, avec les actions directes
+function myDayHTML(mine) {
+  const next = mine.find((j) => j.status === "doing") || mine.find((j) => j.status === "todo");
+  return `<section class="panel myday"><h3>Ma journée${mine.length ? ` · ${mine.filter((j) => j.status === "done").length}/${mine.length} terminée${mine.length > 1 ? "s" : ""}` : ""}</h3>
+    ${mine.length ? `<ol class="md-list">${mine.map((j) => {
+      const addr = [j.address, j.city].filter(Boolean).join(", ");
+      return `<li class="md ${j.status} ${next && next.id === j.id ? "next" : ""}">
+        <button class="md-main" data-job="${j.id}">
+          <span class="md-time">${hhmm(j.time)}</span>
+          <span class="md-body"><b>${esc(j.client)}</b><span class="sub">${esc(typeLabel(j))}${j.city ? " · " + esc(j.city) : ""}</span>
+            ${(j.mates || []).length || j.tech_id !== me.id ? crewHTML(j) : ""}</span>
+          <span class="pill ${j.status === "done" && j.outcome ? OUTCOME_CLASS[j.outcome] : j.status}">${j.status === "done" && j.outcome ? OUTCOME[j.outcome] : STATUS[j.status]}</span>
+        </button>
+        ${j.status === "done" ? "" : `<div class="md-acts">
+          ${addr ? `<a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(addr)}" target="_blank" rel="noopener">Itinéraire</a>` : ""}
+          ${j.phone ? `<a class="btn" href="tel:${esc(j.phone.replace(/[^\d+]/g, ""))}">Appeler</a>` : ""}
+          ${j.status === "todo" ? `<button class="btn primary" data-md-start="${j.id}">Démarrer</button>` : `<button class="btn primary" data-md-finish="${j.id}">Terminer</button>`}
+        </div>`}
+      </li>`; }).join("")}</ol>` : `<p class="empty" style="padding:14px">Rien de prévu aujourd'hui. Profite !</p>`}
+  </section>`;
+}
+function wireMyDay(view, mine) {
+  view.querySelectorAll("[data-md-start]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    if (activeBreak(myBreak)) { try { await endBreak(); } catch (e) {} }
+    const { error } = await sb.rpc("start_job", { p_job: +b.dataset.mdStart });
+    if (error) { b.disabled = false; return fail(error); }
+    toast("Intervention démarrée"); go();
+  }));
+  view.querySelectorAll("[data-md-finish]").forEach((b) => (b.onclick = () => openFinish(mine.find((j) => j.id === +b.dataset.mdFinish))));
+}
+
 async function renderHome(view) {
   const today = ymd(new Date());
   const [{ data: jobs, error: e1 }, { data: items, error: e2 }] = await Promise.all([
@@ -558,15 +599,16 @@ async function renderHome(view) {
       ${STOCK ? `<div class="tile ${alerts.length ? "alert" : ""}"><b>${alerts.length}</b><span>article${alerts.length > 1 ? "s" : ""} à recommander</span></div>`
         : `<div class="tile"><b>${mine.filter((j) => j.status === "done").length}</b><span>terminée${mine.filter((j) => j.status === "done").length > 1 ? "s" : ""}</span></div>`}
     </section>
+    ${!isAdmin() ? myDayHTML(mine) : ""}
     <div class="two">
-      <div class="panel"><h3>${isAdmin() ? "Interventions du jour" : "Mes interventions du jour"}</h3>
+      ${!isAdmin() ? "" : `<div class="panel"><h3>Interventions du jour</h3>
         <ul class="list">${mine.length ? mine.map((j) => `
           <li><button class="linkish" data-job="${j.id}">
             <span><b>${hhmm(j.time)}</b> · ${esc(j.client)}</span>
             <span class="sub">${esc(typeLabel(j))} · ${esc(j.city)}</span>${isAdmin() || (j.mates || []).length ? crewHTML(j) : ""}
           </button><span class="pill ${j.status}">${STATUS[j.status]}</span></li>`).join("")
           : `<li class="empty">Rien de prévu aujourd'hui.</li>`}</ul>
-      </div>
+      </div>`}
       ${STOCK ? `<div class="panel"><h3>Stock à surveiller</h3>
         <ul class="list">${alerts.length ? alerts.map((i) => `
           <li><span>${esc(i.name)}<br><span class="sub">${i.qty} en stock · seuil ${i.min_qty}</span></span><span class="pill ${level(i)}">${LEVEL[level(i)]}</span></li>`).join("")
@@ -577,11 +619,71 @@ async function renderHome(view) {
     <div class="panel" id="badges-panel"><h3>Mes badges du mois</h3><div id="my-badges" style="padding:12px 14px;display:grid;gap:10px"><p class="muted" style="margin:0">Chargement…</p></div></div>
     <div class="panel" id="feed-panel"><h3>Le fil de l'équipe</h3><ul class="list feed" id="feed"><li class="empty">Chargement…</li></ul></div>`;
   view.querySelectorAll("[data-job]").forEach((b) => (b.onclick = () => openJob(+b.dataset.job)));
+  wireMyDay(view, mine);
   const be = $("#break-end"); if (be) be.onclick = openBreakEnd;
   const non = $("#notif-on"); if (non) non.onclick = async () => { await askNotifications(); go(); };
   loadFeed().then(drawFeed).catch(() => { const p = $("#feed-panel"); if (p) p.hidden = true; });
   loadMonthData(0).then((M) => { const b = $("#my-badges"); if (b) b.innerHTML = badgesHTML(badgeStats(me.id, M), true); })
     .catch(() => { const p = $("#badges-panel"); if (p) p.hidden = true; });
+}
+
+// ---------- Demandes « À planifier » (sans date ni technicien) ----------
+async function drawToPlan() {
+  const box = $("#toplan"); if (!box) return;
+  const { data, error } = await sb.from("to_plan").select("*").order("urgent", { ascending: false }).order("created_at");
+  if (error || !$("#toplan")) { if (error && !/to_plan/.test(error.message)) console.warn(error); return; }
+  if (!data.length) { box.innerHTML = ""; return; }
+  box.innerHTML = `<section class="panel toplan"><h3>À planifier <span class="nbadge static">${data.length}</span></h3>
+    <ul class="list">${data.map((d) => `<li>
+      <span class="tp-main"><span><b>${esc(d.client)}</b>${d.urgent ? ` <span class="pill out">Urgent</span>` : ""}</span>
+        <span class="sub">${esc([d.type + (d.poste ? " · " + d.poste : ""), d.city].filter(Boolean).join(" · "))}</span>
+        ${d.note ? `<span class="tp-note">${esc(d.note)}</span>` : ""}
+        <span class="sub">noté ${ago(d.created_at)}${d.created_by ? " par " + esc(nameOf(d.created_by)) : ""}</span></span>
+      <span class="tp-acts"><button class="btn primary small" data-tp-plan="${d.id}">Planifier</button><button class="btn ghost small" data-tp-del="${d.id}" aria-label="Supprimer la demande">Supprimer</button></span>
+    </li>`).join("")}</ul></section>`;
+  box.querySelectorAll("[data-tp-plan]").forEach((b) => (b.onclick = () => {
+    const d = data.find((x) => x.id === +b.dataset.tpPlan);
+    openJobForm(null, { client: d.client, client_id: d.client_id, phone: d.phone, city: d.city, address: d.address, type: d.type || JOB_TYPES[0], poste: d.poste, note: d.note, _fromPlan: d.id });
+  }));
+  box.querySelectorAll("[data-tp-del]").forEach((b) => (b.onclick = async () => {
+    if (b.dataset.confirm !== "1") { b.dataset.confirm = "1"; b.textContent = "Confirmer"; return; }
+    const { error } = await sb.from("to_plan").delete().eq("id", +b.dataset.tpDel);
+    if (error) return fail(error); toast("Demande supprimée"); drawToPlan();
+  }));
+}
+function openPlanForm() {
+  openModal(`
+    <h2>${isAdmin() ? "À planifier" : "Demande d'un client"}</h2>
+    <p class="muted" style="margin:0">Note la demande tout de suite, sans date ni technicien. ${isAdmin() ? "Tu la placeras dans le planning plus tard." : "L'admin la placera dans le planning."}</p>
+    <div class="field ac-wrap"><label for="tp-client">Client</label><input id="tp-client" placeholder="Tape le nom : le fichier clients se propose"></div>
+    <div class="grid2">
+      <div class="field"><label for="tp-type">Type</label><select id="tp-type">${JOB_TYPES.map((t) => `<option>${esc(t)}</option>`).join("")}</select></div>
+      <div class="field"><label for="tp-poste">Caisse / poste <span class="muted">(facultatif)</span></label><input id="tp-poste" list="nj-postes-tp" placeholder="Ex. Caisse 2">
+        <datalist id="nj-postes-tp">${["Caisse 1", "Caisse 2", "Caisse 3", "Toutes les caisses", "Bureau / poste admin"].map((x) => `<option value="${x}">`).join("")}</datalist></div>
+      <div class="field"><label for="tp-phone">Téléphone</label><input id="tp-phone" type="tel"></div>
+      <div class="field"><label for="tp-city">Ville</label><input id="tp-city"></div>
+    </div>
+    <div class="field"><label for="tp-note">Ce que le client a dit</label><textarea id="tp-note" rows="2" placeholder="Ex. l'imprimante de la caisse 2 n'imprime plus depuis ce matin"></textarea></div>
+    <label class="check"><input type="checkbox" id="tp-urgent"> Urgent</label>
+    <p class="error" id="tp-err"></p>
+    <div class="foot"><button class="btn ghost" id="tp-cancel">Annuler</button><button class="btn primary" id="tp-ok">Enregistrer</button></div>`);
+  let clientId = null, address = "";
+  attachClientSuggest($("#tp-client"), (c) => {
+    clientId = c.id; address = c.address || "";
+    $("#tp-client").value = c.name; $("#tp-city").value = [c.postal_code, c.city].filter(Boolean).join(" ");
+    if (c.phone) $("#tp-phone").value = firstPhone(c.phone);
+  });
+  $("#tp-client").addEventListener("input", () => { clientId = null; address = ""; });
+  $("#tp-cancel").onclick = closeModal;
+  $("#tp-ok").onclick = async () => {
+    const row = { client: $("#tp-client").value.trim(), client_id: clientId, address, type: $("#tp-type").value, poste: $("#tp-poste").value.trim(),
+      phone: $("#tp-phone").value.trim(), city: $("#tp-city").value.trim(), note: $("#tp-note").value.trim(), urgent: $("#tp-urgent").checked };
+    if (!row.client) return ($("#tp-err").textContent = "Indique le nom du client.");
+    $("#tp-ok").disabled = true;
+    const { error } = await sb.from("to_plan").insert(row);
+    if (error) { $("#tp-ok").disabled = false; return ($("#tp-err").textContent = /to_plan/.test(error.message) ? "Mise à jour à faire côté serveur (24-a-planifier.sql)." : error.message); }
+    closeModal(); toast(isAdmin() ? "Ajouté à « À planifier »" : "Demande envoyée à l'admin"); go();
+  };
 }
 
 // =====================================================================
@@ -607,9 +709,11 @@ async function renderPlanning(view) {
       <div class="group">${isAdmin() ? `
         <select id="techf" aria-label="Filtrer par technicien"><option value="all">Tous les techniciens</option>
           ${techs().map((t) => `<option value="${t.id}" ${techFilter === t.id ? "selected" : ""}>${esc(t.full_name)}</option>`).join("")}</select>
-        <button class="btn primary" id="newjob">+ Nouvelle intervention</button>` : `<span class="muted">Tu vois uniquement tes interventions.</span>`}
+        <button class="btn" id="newplan">+ À planifier</button>
+        <button class="btn primary" id="newjob">+ Nouvelle intervention</button>` : `<button class="btn" id="newplan">+ Demande client</button>`}
       </div>
     </div>
+    ${isAdmin() ? `<div id="toplan"></div>` : ""}
     <div class="week">${DAYS.map((name, i) => {
       const d = addDays(mon, i), ds = ymd(d);
       const list = jobs.filter((j) => j.date === ds);
@@ -627,6 +731,8 @@ async function renderPlanning(view) {
       </div>`;
     }).join("")}</div>`;
 
+  $("#newplan").onclick = () => openPlanForm();
+  if (isAdmin()) drawToPlan().catch(() => {});
   $("#prev").onclick = () => { weekOffset--; go(); };
   $("#next").onclick = () => { weekOffset++; go(); };
   const tw = $("#thisweek"); if (tw) tw.onclick = () => { weekOffset = 0; go(); };
@@ -924,6 +1030,7 @@ async function openJob(id) {
     </dl>
     ${!done && planned?.length ? `<section class="planned-card"><h3>Matériel à prévoir</h3><ul class="used">${planned.map((p) =>
       `<li><b>${p.qty} ×</b> ${esc(p.items?.name || "Article supprimé")}${p.items?.location ? ` <span class="loc">${esc(p.items.location)}</span>` : ""}</li>`).join("")}</ul></section>` : ""}
+    <div id="job-access"></div>
     <div id="job-history"></div>
     <div id="job-reacts"></div>
     <div id="job-photos"></div>
@@ -965,6 +1072,7 @@ async function openJob(id) {
   const sh = $("#m-share"); if (sh) sh.onclick = () => openShare(j.id);
   fillJobExtras(j, canAct);
   fillJobHistory(j).catch(() => {});
+  fillJobAccess(j).catch(() => {});
   if (!okDur(durMin(j))) estimateFor(j.type).then((e) => {
     const d = $("#job-dur"); if (!d || j.status === "doing") return;
     d.innerHTML = e ? `environ <b>${fmtDur(e.min)}</b> <span class="muted">(habituel pour ce type, sur ${e.n} interventions)</span>` : `<span class="muted">pas encore assez d'historique pour estimer</span>`;
@@ -1203,6 +1311,7 @@ async function openJobForm(j = null, preset = {}) {
     if (error) { btn.disabled = false; $("#nj-err").textContent = error.message; return; }
     const { error: e2 } = !STOCK ? {} : await sb.rpc("set_job_items", { p_job: saved.id, p_items: [...planCart.entries()].map(([item, qty]) => ({ item, qty })) });
     if (e2) { btn.disabled = false; $("#nj-err").textContent = "Intervention enregistrée, mais pas le matériel prévu : " + e2.message; return; }
+    if (!j && def._fromPlan) await sb.from("to_plan").delete().eq("id", def._fromPlan);
     closeModal(); toast(j ? "Intervention modifiée" : "Intervention ajoutée"); go();
   };
   const del = $("#nj-del");
@@ -2823,6 +2932,7 @@ function subscribeRealtime() {
   };
   channel = sb.channel("infoconcept")
     .on("postgres_changes", { event: "*", schema: "public", table: "jobs" }, (p) => { onJobChange(p); refresh(); })
+    .on("postgres_changes", { event: "*", schema: "public", table: "to_plan" }, () => { if (current === "planning" && isAdmin()) drawToPlan().catch(() => {}); })
     .on("postgres_changes", { event: "*", schema: "public", table: "items" }, refresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "requests" }, refresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "job_items" }, refresh)

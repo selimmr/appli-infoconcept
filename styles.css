@@ -631,3 +631,31 @@ html,body{overscroll-behavior:none;overflow-x:hidden;max-width:100%}
 }
 .hint{font-size:13px;color:var(--muted)}
 .hb .hv{white-space:nowrap}
+
+/* ---------- Ma journée ---------- */
+.myday .md-list{list-style:none;margin:0;padding:8px 12px 12px;display:grid;gap:8px}
+.md{border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden}
+.md.next{border-color:var(--accent);box-shadow:inset 4px 0 0 var(--green)}
+.md.done{opacity:.65}
+.md-main{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;width:100%;text-align:left;background:none;border:0;padding:12px 14px;font:inherit;color:var(--ink);cursor:pointer}
+.md-time{font-family:var(--display);font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.md-body{display:grid;gap:2px;min-width:0}
+.md-body b{font-size:16px}
+.md-acts{display:flex;gap:8px;padding:0 14px 12px;flex-wrap:wrap}
+.md-acts .btn{flex:1;justify-content:center;text-align:center;padding:11px 12px;font-size:15px}
+
+/* ---------- Infos d'accès ---------- */
+.access-card{margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--warn-soft);border-left:4px solid var(--orange)}
+.access-card b{font-size:13px;color:var(--warn)}
+.access-card p{margin:4px 0 0;white-space:pre-line}
+
+/* ---------- À planifier ---------- */
+.toplan h3{display:flex;align-items:center;gap:8px}
+.nbadge.static{position:static;display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:99px;background:var(--orange);color:#fff;font-size:12px;font-weight:700}
+.toplan li{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.tp-main{display:grid;gap:2px;min-width:0}
+.tp-note{font-size:14px}
+.tp-acts{display:flex;gap:6px;flex:none}
+@media (max-width:760px){ .toplan li{flex-direction:column;align-items:stretch} .tp-acts .btn{flex:1} }
+.toplan h3{justify-content:flex-start}
+.tp-main > .pill{justify-self:start}
