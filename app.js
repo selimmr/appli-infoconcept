@@ -112,6 +112,7 @@ function fail(error, fallback = "Une erreur est survenue") {
 const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICON = {
   home: svg('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>'),
+  book: svg('<path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/><path d="M9 7h6M9 11h6"/>'),
   store: svg('<path d="M4 9l1.5-5h13L20 9"/><path d="M4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0A2.7 2.7 0 0 0 20 9"/><path d="M5 11.5V20h14v-8.5"/><path d="M10 20v-5h4v5"/>'),
   calendar: svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
   box: svg('<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>'),
@@ -149,6 +150,7 @@ const MODULES = [
   { id: "planning", label: "InfoPlanning", short: "Planning", icon: ICON.calendar, render: renderPlanning },
   { id: "stock", label: "InfoStock", short: "Stock", icon: ICON.box, render: STOCK ? renderStock : renderStockLite, soon: !STOCK && !STOCK_LITE },
   { id: "clients", label: "Clients", icon: ICON.store, render: renderClients },
+  { id: "fiches", label: "Fiches pratiques", short: "Fiches", icon: ICON.book, render: renderGuides },
   { id: "activite", label: "Activité", icon: ICON.pulse, render: renderActivity, adminOnly: true },
   { id: "tableau", label: "Tableau de bord", short: "Bilan", icon: ICON.chart, render: renderDashboard, adminOnly: true },
   { id: "historique", label: "Historique", icon: ICON.history, render: renderHistory, hidden: !STOCK },
@@ -627,6 +629,130 @@ async function renderHome(view) {
     .catch(() => { const p = $("#badges-panel"); if (p) p.hidden = true; });
 }
 
+// =====================================================================
+//  Fiches pratiques (procédures, drivers, manuels)
+// =====================================================================
+const GUIDE_CATS = ["Réseau", "Windows", "Akead / Woper", "Douchette", "Balance", "Afficheur", "Imprimante", "TPE", "Autre"];
+// Fiches proposées sur une intervention selon son type
+const TYPE_CATS = {
+  "Installation monocaisse": ["Akead / Woper", "Douchette", "Afficheur", "TPE"], "Installation multicaisse": ["Akead / Woper", "Réseau", "Douchette", "Afficheur", "TPE"],
+  "Panne caisse / PC": ["Windows", "Akead / Woper"], "PC : lenteur, RAM, disque dur": ["Windows"], "Panne imprimante": ["Imprimante"],
+  "Panne balance": ["Balance"], "Panne afficheur": ["Afficheur"], "Panne tiroir-caisse": ["Imprimante"], "Panne TPE / douchette": ["TPE", "Douchette"],
+  "Réseau / Wi-Fi Unifi": ["Réseau"], "Onduleur / serveur": ["Réseau", "Windows"], "Dépannage logiciel": ["Akead / Woper", "Windows"],
+};
+let guidesCache = null, guideCat = "", guideQ = "";
+async function loadGuides(force = false) {
+  if (guidesCache && !force) return guidesCache;
+  const { data, error } = await sb.from("guides").select("*").order("category").order("title");
+  if (error) throw error;
+  data.forEach((g) => (g._k = norm([g.title, g.category, g.body].join(" ")).replace(/[^a-z0-9 ]/g, "")));
+  return (guidesCache = data);
+}
+// Texte de fiche : paragraphes, listes, **gras**, `code` et blocs ``` ```
+function guideHTML(t) {
+  const out = []; let code = null, list = null;
+  const inline = (x) => esc(x).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+  const flush = () => { if (list) { out.push(`<${list.t}>${list.items.map((i) => `<li>${inline(i)}</li>`).join("")}</${list.t}>`); list = null; } };
+  for (const line of String(t || "").split("\n")) {
+    if (line.trim().startsWith("```")) {
+      if (code) { out.push(`<div class="g-code"><pre>${esc(code.join("\n"))}</pre><button type="button" class="btn small ghost g-copy">Copier</button></div>`); code = null; }
+      else { flush(); code = []; }
+      continue;
+    }
+    if (code) { code.push(line); continue; }
+    const ul = line.match(/^\s*-\s+(.*)/), ol = line.match(/^\s*\d+\.\s+(.*)/);
+    if (ul || ol) { const tg = ul ? "ul" : "ol"; if (!list || list.t !== tg) { flush(); list = { t: tg, items: [] }; } list.items.push((ul || ol)[1]); continue; }
+    flush();
+    if (line.trim()) out.push(`<p>${inline(line)}</p>`);
+  }
+  flush();
+  if (code) out.push(`<pre>${esc(code.join("\n"))}</pre>`);
+  return out.join("");
+}
+async function renderGuides(view) {
+  let list;
+  try { list = await loadGuides(true); }
+  catch (e) { return (view.innerHTML = `<div class="panel"><p class="empty">Les fiches ne sont pas encore installées : lance <b>25-fiches-pratiques.sql</b> dans Supabase.</p></div>`); }
+  const cats = GUIDE_CATS.filter((c) => list.some((g) => g.category === c));
+  view.innerHTML = `
+    <div class="panel cli-tools">
+      <div class="cli-search"><input id="gq" type="search" aria-label="Rechercher une fiche" placeholder="Ex. ]C1, PL2303, partage, Orange, balance exa…" value="${esc(guideQ)}"><button class="btn primary" id="g-new">+ Fiche</button></div>
+      <div class="cli-chains"><span class="lbl">Thèmes</span>${cats.map((c) => `<button class="chip ${c === guideCat ? "on" : ""}" data-gc="${esc(c)}">${esc(c)} <b>${list.filter((g) => g.category === c).length}</b></button>`).join("")}</div>
+    </div>
+    <div id="g-list" class="g-grid"></div>`;
+  const draw = () => {
+    const w = norm(guideQ).replace(/[^a-z0-9 ]/g, "").split(/\s+/).filter(Boolean);
+    const res = list.filter((g) => (!guideCat || g.category === guideCat) && w.every((x) => g._k.includes(x)));
+    $("#g-list").innerHTML = res.map((g) => `<button class="g-card" data-g="${g.id}"><span class="pill chain">${esc(g.category)}</span><b>${esc(g.title)}</b>
+      <span class="sub">${esc(g.body.replace(/```[\s\S]*?```/g, " ").replace(/[*`#>]/g, "").replace(/^\s*-\s+/gm, "").replace(/\s+/g, " ").trim().slice(0, 110))}…</span></button>`).join("")
+      || `<p class="empty panel">Aucune fiche trouvée. Tu peux en créer une avec « + Fiche ».</p>`;
+    $$("#g-list [data-g]").forEach((b) => (b.onclick = () => openGuide(+b.dataset.g)));
+    $$("[data-gc]").forEach((b) => b.classList.toggle("on", b.dataset.gc === guideCat));
+  };
+  let t; $("#gq").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { guideQ = e.target.value; draw(); }, 120); };
+  $$("[data-gc]").forEach((b) => (b.onclick = () => { guideCat = guideCat === b.dataset.gc ? "" : b.dataset.gc; draw(); }));
+  $("#g-new").onclick = () => openGuideForm();
+  draw();
+}
+async function openGuide(id) {
+  const g = (await loadGuides().catch(() => [])).find((x) => x.id === id);
+  if (!g) return toast("Fiche introuvable");
+  const canEdit = isAdmin() || g.created_by === me.id;
+  openModal(`
+    <div class="row"><h2>${esc(g.title)}</h2><span class="pill chain">${esc(g.category)}</span></div>
+    <div class="g-body">${guideHTML(g.body)}</div>
+    ${(g.links || []).length ? `<div class="g-links">${g.links.map((l) => /^https:\/\//.test(l.url) ? `<a class="btn" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label || l.url)}</a>` : "").join("")}</div>` : ""}
+    ${g.source ? `<p class="muted" style="font-size:12.5px;margin:12px 0 0">Source : ${esc(g.source)}</p>` : ""}
+    <div class="foot">${canEdit ? `<button class="btn ghost left" id="g-edit">Modifier</button>` : ""}<button class="btn primary" id="g-close">Fermer</button></div>`);
+  $("#g-close").onclick = closeModal;
+  const ed = $("#g-edit"); if (ed) ed.onclick = () => openGuideForm(g);
+  $$(".g-copy").forEach((b) => (b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = "Copié ✓"; setTimeout(() => (b.textContent = "Copier"), 1500); } catch (e) { toast("Copie impossible"); }
+  }));
+}
+function openGuideForm(g = null) {
+  const d = g || { title: "", category: guideCat || "Autre", body: "", links: [], source: "" };
+  openModal(`
+    <h2>${g ? "Modifier la fiche" : "Nouvelle fiche"}</h2>
+    <div class="field"><label for="gf-title">Titre</label><input id="gf-title" value="${esc(d.title)}" placeholder="Ex. Douchette : enlever le ]C1"></div>
+    <div class="field"><label for="gf-cat">Thème</label><select id="gf-cat">${GUIDE_CATS.map((c) => `<option ${c === d.category ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+    <div class="field"><label for="gf-body">Contenu</label><textarea id="gf-body" rows="10" placeholder="Étapes, une par ligne (1. 2. 3. ou -). Pour une commande à copier, mets-la entre deux lignes \`\`\`">${esc(d.body)}</textarea></div>
+    <div class="field"><label for="gf-links">Liens (un par ligne : Nom | https://…)</label><textarea id="gf-links" rows="2">${esc((d.links || []).map((l) => `${l.label} | ${l.url}`).join("\n"))}</textarea></div>
+    <p class="error" id="gf-err"></p>
+    <div class="foot">${g ? `<button class="btn danger ghost left" id="gf-del">Supprimer</button>` : ""}<button class="btn ghost" id="gf-cancel">Annuler</button><button class="btn primary" id="gf-ok">Enregistrer</button></div>`);
+  $("#gf-cancel").onclick = () => (g ? openGuide(g.id) : closeModal());
+  $("#gf-ok").onclick = async () => {
+    const links = $("#gf-links").value.split("\n").map((l) => l.split("|").map((x) => x.trim())).filter((x) => x[0])
+      .map(([a, b]) => (b ? { label: a, url: b } : { label: a, url: a })).filter((l) => /^https:\/\//.test(l.url));
+    const row = { title: $("#gf-title").value.trim(), category: $("#gf-cat").value, body: $("#gf-body").value, links, updated_at: new Date().toISOString() };
+    if (!row.title) return ($("#gf-err").textContent = "Donne un titre à la fiche.");
+    const { data, error } = g ? await sb.from("guides").update(row).eq("id", g.id).select().single()
+      : await sb.from("guides").insert({ ...row, source: me.full_name }).select().single();
+    if (error) return ($("#gf-err").textContent = /duplicate|unique/.test(error.message) ? "Une fiche porte déjà ce titre." : error.message);
+    await loadGuides(true); toast(g ? "Fiche modifiée" : "Fiche ajoutée");
+    if (current === "fiches") go();
+    openGuide(data.id);
+  };
+  const del = $("#gf-del");
+  if (del) del.onclick = async () => {
+    if (del.dataset.confirm !== "1") { del.dataset.confirm = "1"; del.textContent = "Confirmer la suppression"; return; }
+    const { error } = await sb.from("guides").delete().eq("id", g.id);
+    if (error) return fail(error);
+    await loadGuides(true); closeModal(); toast("Fiche supprimée"); go();
+  };
+}
+// Sur une intervention : les fiches du thème correspondant au type
+async function fillJobGuides(j) {
+  const cats = TYPE_CATS[j.type]; const box = $("#job-guides");
+  if (!cats || !box) return;
+  const list = await loadGuides().catch(() => null);
+  if (!list || !$("#job-guides")) return;
+  const hits = list.filter((g) => cats.includes(g.category)).slice(0, 6);
+  if (!hits.length) return;
+  box.innerHTML = `<section class="hist-card"><h3>Fiches utiles</h3><div class="chips">${hits.map((g) => `<button class="chip" data-jg="${g.id}">${esc(g.title)}</button>`).join("")}</div></section>`;
+  box.querySelectorAll("[data-jg]").forEach((b) => (b.onclick = () => openGuide(+b.dataset.jg)));
+}
+
 // ---------- Demandes « À planifier » (sans date ni technicien) ----------
 async function drawToPlan() {
   const box = $("#toplan"); if (!box) return;
@@ -1031,6 +1157,7 @@ async function openJob(id) {
     ${!done && planned?.length ? `<section class="planned-card"><h3>Matériel à prévoir</h3><ul class="used">${planned.map((p) =>
       `<li><b>${p.qty} ×</b> ${esc(p.items?.name || "Article supprimé")}${p.items?.location ? ` <span class="loc">${esc(p.items.location)}</span>` : ""}</li>`).join("")}</ul></section>` : ""}
     <div id="job-access"></div>
+    <div id="job-guides"></div>
     <div id="job-history"></div>
     <div id="job-reacts"></div>
     <div id="job-photos"></div>
@@ -1073,6 +1200,7 @@ async function openJob(id) {
   fillJobExtras(j, canAct);
   fillJobHistory(j).catch(() => {});
   fillJobAccess(j).catch(() => {});
+  fillJobGuides(j).catch(() => {});
   if (!okDur(durMin(j))) estimateFor(j.type).then((e) => {
     const d = $("#job-dur"); if (!d || j.status === "doing") return;
     d.innerHTML = e ? `environ <b>${fmtDur(e.min)}</b> <span class="muted">(habituel pour ce type, sur ${e.n} interventions)</span>` : `<span class="muted">pas encore assez d'historique pour estimer</span>`;
@@ -2670,6 +2798,59 @@ function openModal(html) {
 function closeModal() { $("#backdrop").classList.remove("open"); $("#modal").innerHTML = ""; }
 $("#backdrop").addEventListener("click", (e) => { if (e.target.id === "backdrop") closeModal(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+
+// ---------- Recherche rapide : clients, interventions, téléphones ----------
+let jobsIdx = null, jobsIdxAt = 0;
+async function jobsIndex() {
+  if (jobsIdx && Date.now() - jobsIdxAt < 60000) return jobsIdx;
+  const { data } = await sb.from("jobs").select("*").order("date", { ascending: false }).limit(600);
+  const flat = (x) => norm(x).replace(/[^a-z0-9]/g, "");
+  jobsIdx = (data || []).map((j) => ({ ...j, _k: flat([j.client, j.type, j.poste, j.report, j.note, j.city, j.address, j.extra_material, crewNames(j)].join(" ")) }));
+  jobsIdxAt = Date.now();
+  return jobsIdx;
+}
+function openSearch() {
+  if (!me || me.role === "pending") return;
+  openModal(`
+    <div class="qs-box"><input id="qs" type="search" autocomplete="off" aria-label="Rechercher" placeholder="Client, ville, téléphone, panne, caisse…"></div>
+    <div id="qs-res" class="qs-res"><p class="muted qs-hint">Tape au moins 2 lettres. Exemples : « dps », « imprimante », « 06 12 », « caisse 2 ».</p></div>`);
+  const input = $("#qs"); setTimeout(() => input.focus(), 30);
+  let t, seq = 0;
+  input.oninput = () => { clearTimeout(t); t = setTimeout(() => runSearch(input.value, ++seq), 180); };
+  input.onkeydown = (e) => { if (e.key === "Enter") { const first = $("#qs-res [data-qs]"); if (first) first.click(); } };
+  async function runSearch(q, mySeq) {
+    const box = $("#qs-res"); if (!box) return;
+    const words = norm(q).split(/\s+/).filter(Boolean);
+    if (q.trim().length < 2) { box.innerHTML = `<p class="muted qs-hint">Tape au moins 2 lettres.</p>`; return; }
+    const digits = q.replace(/\D/g, "");
+    // Clients (fichier en mémoire) : recherche par mots, accents ignorés
+    const clients = await loadClients().catch(() => []);
+    const cHits = clients.filter((c) => words.every((w) => c._k.includes(w)) || (digits.length >= 4 && (c.phone || "").replace(/\D/g, "").includes(digits))).slice(0, 6);
+    // Interventions : les 600 dernières, filtrées ici (accents, tirets et espaces ignorés : « wifi » trouve « Wi-Fi »)
+    const jobs = await jobsIndex();
+    if (mySeq !== seq || !$("#qs-res")) return;
+    const flat = (x) => norm(x).replace(/[^a-z0-9]/g, "");
+    const fw = words.map(flat).filter(Boolean);
+    const matches = (j) => fw.every((w) => j._k.includes(w)) || (digits.length >= 4 && (j.phone || "").replace(/\D/g, "").includes(digits));
+    const jHits = jobs.filter((j) => (isAdmin() || onJob(j, me.id)) && matches(j)).slice(0, 12);
+    const guides = await loadGuides().catch(() => []);
+    const gHits = guides.filter((g) => fw.every((w) => g._k.replace(/ /g, "").includes(w))).slice(0, 5);
+    box.innerHTML = (!cHits.length && !jHits.length && !gHits.length) ? `<p class="muted qs-hint">Rien trouvé pour « ${esc(q)} ».</p>` : `
+      ${cHits.length ? `<h3>Clients</h3><ul class="qs-list">${cHits.map((c) => `<li><button data-qs="c" data-id="${c.id}">
+        <b>${esc(c.name)}</b>${c.chain ? ` <span class="pill chain">${esc(c.chain)}</span>` : ""}<span class="sub">${esc(clientAddr(c) || "Sans adresse")}${c.phone ? " · " + esc(firstPhone(c.phone)) : ""}</span></button></li>`).join("")}</ul>` : ""}
+      ${gHits.length ? `<h3>Fiches pratiques</h3><ul class="qs-list">${gHits.map((g) => `<li><button data-qs="g" data-id="${g.id}"><b>${esc(g.title)}</b><span class="sub">${esc(g.category)}</span></button></li>`).join("")}</ul>` : ""}
+      ${jHits.length ? `<h3>Interventions</h3><ul class="qs-list">${jHits.map((j) => `<li><button data-qs="j" data-id="${j.id}">
+        <b>${esc(j.client)}</b> <span class="pill ${j.status === "done" && j.outcome ? OUTCOME_CLASS[j.outcome] : j.status}">${j.status === "done" && j.outcome ? OUTCOME[j.outcome] : STATUS[j.status]}</span>
+        <span class="sub">${fmtLong(parseYmd(j.date))} · ${esc(typeLabel(j))} · ${esc(crewNames(j))}</span>
+        ${j.report && norm(j.report).includes(words[0]) ? `<span class="qs-snip">${esc(j.report.slice(0, 110))}${j.report.length > 110 ? "…" : ""}</span>` : ""}</button></li>`).join("")}</ul>` : ""}`;
+    box.querySelectorAll("[data-qs]").forEach((b) => (b.onclick = () => (b.dataset.qs === "c" ? openClient(+b.dataset.id) : b.dataset.qs === "g" ? openGuide(+b.dataset.id) : openJob(+b.dataset.id))));
+  }
+}
+$("#search-btn")?.addEventListener("click", openSearch);
+document.addEventListener("keydown", (e) => {
+  const typing = /input|textarea|select/i.test(document.activeElement?.tagName || "");
+  if ((e.key === "k" && (e.ctrlKey || e.metaKey)) || (e.key === "/" && !typing)) { e.preventDefault(); openSearch(); }
+});
 
 // =====================================================================
 //  Animation d'ouverture : « InfoConcept » → logo → « Bienvenue, Prénom »
