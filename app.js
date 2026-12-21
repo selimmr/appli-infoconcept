@@ -765,7 +765,7 @@ async function drawToPlan() {
         <span class="sub">${esc([d.type + (d.poste ? " · " + d.poste : ""), d.city].filter(Boolean).join(" · "))}</span>
         ${d.note ? `<span class="tp-note">${esc(d.note)}</span>` : ""}
         <span class="sub">noté ${ago(d.created_at)}${d.created_by ? " par " + esc(nameOf(d.created_by)) : ""}</span></span>
-      <span class="tp-acts"><button class="btn primary small" data-tp-plan="${d.id}">Planifier</button><button class="btn ghost small" data-tp-del="${d.id}" aria-label="Supprimer la demande">Supprimer</button></span>
+      ${isAdmin() || d.created_by === me.id ? `<span class="tp-acts">${isAdmin() ? `<button class="btn primary small" data-tp-plan="${d.id}">Planifier</button>` : ""}<button class="btn ghost small" data-tp-del="${d.id}" aria-label="Supprimer la demande">Supprimer</button></span>` : ""}
     </li>`).join("")}</ul></section>`;
   box.querySelectorAll("[data-tp-plan]").forEach((b) => (b.onclick = () => {
     const d = data.find((x) => x.id === +b.dataset.tpPlan);
@@ -839,7 +839,7 @@ async function renderPlanning(view) {
         <button class="btn primary" id="newjob">+ Nouvelle intervention</button>` : `<button class="btn" id="newplan">+ Demande client</button>`}
       </div>
     </div>
-    ${isAdmin() ? `<div id="toplan"></div>` : ""}
+    <div id="toplan"></div>
     <div class="week">${DAYS.map((name, i) => {
       const d = addDays(mon, i), ds = ymd(d);
       const list = jobs.filter((j) => j.date === ds);
@@ -858,7 +858,7 @@ async function renderPlanning(view) {
     }).join("")}</div>`;
 
   $("#newplan").onclick = () => openPlanForm();
-  if (isAdmin()) drawToPlan().catch(() => {});
+  drawToPlan().catch(() => {});
   $("#prev").onclick = () => { weekOffset--; go(); };
   $("#next").onclick = () => { weekOffset++; go(); };
   const tw = $("#thisweek"); if (tw) tw.onclick = () => { weekOffset = 0; go(); };
@@ -3113,7 +3113,7 @@ function subscribeRealtime() {
   };
   channel = sb.channel("infoconcept")
     .on("postgres_changes", { event: "*", schema: "public", table: "jobs" }, (p) => { onJobChange(p); refresh(); })
-    .on("postgres_changes", { event: "*", schema: "public", table: "to_plan" }, () => { if (current === "planning" && isAdmin()) drawToPlan().catch(() => {}); })
+    .on("postgres_changes", { event: "*", schema: "public", table: "to_plan" }, () => { if (current === "planning") drawToPlan().catch(() => {}); })
     .on("postgres_changes", { event: "*", schema: "public", table: "items" }, refresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "requests" }, refresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "job_items" }, refresh)
