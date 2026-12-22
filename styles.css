@@ -774,7 +774,21 @@ button.lb:hover{border-color:var(--accent);z-index:3}
 .linkbtn{min-height:44px;font-size:15px}
 .break-btn.on{background:var(--rest);border-color:transparent;color:var(--rest-ink)}
 
-@media (prefers-reduced-motion:reduce){.modal{animation:none}}
+.backdrop.open{animation:veilIn .25s ease-out}
+.backdrop.closing{display:flex;pointer-events:none;animation:veilOut .24s ease-in forwards}
+.backdrop.closing .modal{animation:sheetOut .2s ease-in forwards}
+@keyframes veilIn{from{background:rgba(3,20,38,0)}}
+@keyframes veilOut{to{background:rgba(3,20,38,0)}}
+@keyframes sheetOut{to{opacity:0;transform:translateY(10px)}}
+/* Téléphone : le panneau monte depuis le bas de l'écran, et redescend quand on ferme */
+@media (max-width:600px){
+  .backdrop{overflow:hidden}
+  .modal{animation:sheetUp .42s cubic-bezier(.32,.72,0,1)}
+  .backdrop.closing .modal{animation:sheetDown .24s cubic-bezier(.4,0,1,1) forwards}
+}
+@keyframes sheetUp{from{transform:translateY(100%)}}
+@keyframes sheetDown{to{transform:translateY(100%)}}
+@media (prefers-reduced-motion:reduce){.modal,.backdrop,.backdrop.closing .modal,.backdrop.closing{animation:none !important}}
 @media (max-width:1180px){ .week{grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 14px} .two{grid-template-columns:1fr} }
 
 #cl-group:empty{display:none}

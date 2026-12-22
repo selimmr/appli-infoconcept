@@ -2933,12 +2933,21 @@ async function renderDashboard(view) {
 //  Modale
 // =====================================================================
 function openModal(html) {
+  clearTimeout(closeTimer); $("#backdrop").classList.remove("closing");
   $("#modal").innerHTML = html;
   $("#modal").scrollTop = 0;
   $("#backdrop").classList.add("open"); document.documentElement.classList.add("modal-open");
-  const f = $("#modal").querySelector("input, select, textarea, button"); if (f) f.focus();
+  const f = $("#modal").querySelector("input, select, textarea, button"); if (f) f.focus({ preventScroll: true });
 }
-function closeModal() { document.documentElement.classList.remove("modal-open"); $("#backdrop").classList.remove("open"); $("#modal").innerHTML = ""; }
+let closeTimer = null;
+function closeModal() {
+  const bd = $("#backdrop");
+  if (!bd.classList.contains("open")) return;
+  document.documentElement.classList.remove("modal-open");
+  bd.classList.remove("open"); bd.classList.add("closing");   // la fenêtre redescend, puis on la vide
+  clearTimeout(closeTimer);
+  closeTimer = setTimeout(() => { bd.classList.remove("closing"); $("#modal").innerHTML = ""; }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 240);
+}
 $("#backdrop").addEventListener("click", (e) => { if (e.target.id === "backdrop") closeModal(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 
@@ -2957,7 +2966,7 @@ function openSearch() {
   openModal(`
     <div class="qs-box"><input id="qs" type="search" autocomplete="off" aria-label="Rechercher" placeholder="Client, ville, téléphone, panne, caisse…"></div>
     <div id="qs-res" class="qs-res"><p class="muted qs-hint">Tape au moins 2 lettres. Exemples : « dps », « imprimante », « 06 12 », « caisse 2 ».</p></div>`);
-  const input = $("#qs"); setTimeout(() => input.focus(), 30);
+  const input = $("#qs"); setTimeout(() => input.focus({ preventScroll: true }), 30);
   let t, seq = 0;
   input.oninput = () => { clearTimeout(t); t = setTimeout(() => runSearch(input.value, ++seq), 180); };
   input.onkeydown = (e) => { if (e.key === "Enter") { const first = $("#qs-res [data-qs]"); if (first) first.click(); } };
