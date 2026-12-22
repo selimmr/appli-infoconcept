@@ -17,6 +17,7 @@ let profiles = [];          // tous les profils (pour afficher les noms)
 let current = "accueil";    // module affiché
 let weekOffset = 0;         // 0 = semaine en cours
 let techFilter = "all";
+let selDay = "";            // jour affiché sur téléphone dans la semaine
 let stockSearch = "";
 let refreshTimer = null;
 
@@ -111,6 +112,14 @@ function fail(error, fallback = "Une erreur est survenue") {
 // ---------- Icônes ----------
 const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICON = {
+  today: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  more: svg('<path d="M4 7h16M4 12h16M4 17h16"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  phone: svg('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>'),
+  pin: svg('<path d="M12 21s7-6 7-11a7 7 0 1 0-14 0c0 5 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>'),
+  close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  prev: svg('<path d="M15 5l-7 7 7 7"/>'),
+  next: svg('<path d="M9 5l7 7-7 7"/>'),
   home: svg('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>'),
   book: svg('<path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/><path d="M9 7h6M9 11h6"/>'),
   store: svg('<path d="M4 9l1.5-5h13L20 9"/><path d="M4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0A2.7 2.7 0 0 0 20 9"/><path d="M5 11.5V20h14v-8.5"/><path d="M10 20v-5h4v5"/>'),
@@ -139,16 +148,19 @@ function applyTheme(t) {
   if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
   try { localStorage.setItem("ic-theme", t); } catch (e) {}
   const b = $("#theme");
-  if (b) { b.innerHTML = `${THEME_ICON[t]}<span>${THEME_LABEL[t]}</span>`; b.title = "Changer le thème (auto, clair, sombre)"; }
+  if (b) { b.innerHTML = `${THEME_ICON[t]}<span>Thème : ${THEME_LABEL[t].toLowerCase()}</span>`; b.title = "Changer le thème (auto, clair, sombre)"; }
+  const dark = t === "dark" || (t === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#081627" : "#ffffff");
 }
 applyTheme(getTheme());
-$("#theme").onclick = () => applyTheme(THEMES[(THEMES.indexOf(getTheme()) + 1) % THEMES.length]);
+const nextTheme = () => applyTheme(THEMES[(THEMES.indexOf(getTheme()) + 1) % THEMES.length]);
+$("#theme").onclick = nextTheme;
 
 // ---------- Modules (ajouter InfoPaie ici plus tard) ----------
 const MODULES = [
-  { id: "accueil", label: "Accueil", icon: ICON.home, render: renderHome },
-  { id: "planning", label: "InfoPlanning", short: "Planning", icon: ICON.calendar, render: renderPlanning },
-  { id: "stock", label: "InfoStock", short: "Stock", icon: ICON.box, render: STOCK ? renderStock : renderStockLite, soon: !STOCK && !STOCK_LITE },
+  { id: "accueil", label: "Aujourd'hui", icon: ICON.today, render: renderHome },
+  { id: "planning", label: "Semaine", icon: ICON.calendar, render: renderPlanning },
+  { id: "stock", label: "Stock", icon: ICON.box, render: STOCK ? renderStock : renderStockLite, soon: !STOCK && !STOCK_LITE },
   { id: "clients", label: "Clients", icon: ICON.store, render: renderClients },
   { id: "fiches", label: "Fiches pratiques", short: "Fiches", icon: ICON.book, render: renderGuides },
   { id: "activite", label: "Activité", icon: ICON.pulse, render: renderActivity, adminOnly: true },
@@ -159,13 +171,44 @@ const MODULES = [
 ];
 const visibleModules = () => MODULES.filter((m) => !m.hidden && (!m.adminOnly || isAdmin()));
 
+const TABS = ["accueil", "planning", "clients"];   // onglets du téléphone, le reste est dans « Plus »
 function renderNav() {
-  $("#nav").innerHTML = `<div class="brand">${logoHTML()}</div>` +
-    visibleModules().map((m) => m.soon
-      ? `<a class="soon" aria-disabled="true" title="Bientôt disponible">${m.icon}<span>${m.label}</span><span class="tag">Bientôt</span></a>`
-      : `<a href="#${m.id}" ${m.id === current ? 'aria-current="page"' : ""}>${m.icon}<span class="full">${m.label}</span><span class="short">${m.short || m.label}</span></a>`
-    ).join("");
+  $("#nav").innerHTML = visibleModules().map((m) => m.soon
+    ? `<a class="soon" aria-disabled="true" title="Bientôt disponible">${m.label}<span class="tag">Bientôt</span></a>`
+    : `<a href="#${m.id}" ${m.id === current ? 'aria-current="page"' : ""}>${m.label}</a>`).join("");
+  const tab = (id) => { const m = MODULES.find((x) => x.id === id); return `<a href="#${id}" ${id === current ? 'aria-current="page"' : ""}>${m.icon}<span>${m.label}</span></a>`; };
+  $("#tabs").innerHTML = `${tab(TABS[0])}${tab(TABS[1])}
+    <button type="button" class="tab-add" id="tab-add" aria-label="${isAdmin() ? "Ajouter" : "Noter une demande"}">${ICON.plus}</button>
+    ${tab(TABS[2])}<button type="button" class="tab-more" id="tab-more" ${TABS.includes(current) ? "" : 'aria-current="page"'}>${ICON.more}<span>Plus</span></button>`;
+  $("#tab-more").onclick = openMore;
+  $("#tab-add").onclick = () => (isAdmin() ? openAdd() : openPlanForm());
+  const tn = $("#top-new");
+  tn.textContent = isAdmin() ? "Nouvelle intervention" : "Noter une demande";
+  tn.onclick = () => (isAdmin() ? openJobForm() : openPlanForm());
   drawActBadge();
+}
+// Téléphone : le reste du menu
+function openMore() {
+  openModal(`<div class="row"><h2>${esc(me.full_name)}</h2><button type="button" class="icon-btn" id="mo-x" aria-label="Fermer">${ICON.close}</button></div>
+    <nav class="more-list" aria-label="Autres pages">${visibleModules().filter((m) => !m.soon && !TABS.includes(m.id)).map((m) =>
+      `<a href="#${m.id}" ${m.id === current ? 'aria-current="page"' : ""}>${m.icon}<span>${m.label}</span>${m.id === "activite" && actUnread && current !== "activite" ? `<span class="nbadge">${actUnread}</span>` : ""}</a>`).join("")}
+      <button type="button" id="mo-theme">${THEME_ICON[getTheme()]}<span>Thème : ${THEME_LABEL[getTheme()].toLowerCase()}</span></button>
+      <button type="button" id="mo-out">${$("#logout svg").outerHTML}<span>Déconnexion</span></button></nav>`);
+  $("#mo-x").onclick = closeModal;
+  $("#mo-theme").onclick = () => { nextTheme(); openMore(); $("#mo-theme").focus(); };
+  $("#mo-out").onclick = () => { closeModal(); logout(); };
+  $$(".more-list a").forEach((a) => a.addEventListener("click", closeModal));
+}
+function openAdd() {
+  openModal(`<div class="row"><h2>Ajouter</h2><button type="button" class="icon-btn" id="ad-x" aria-label="Fermer">${ICON.close}</button></div>
+    <div class="more-list"><button type="button" id="ad-job">${ICON.calendar}<span><b>Nouvelle intervention</b><small>Avec une date et un technicien</small></span></button>
+      <button type="button" id="ad-plan">${ICON.phone}<span><b>Noter une demande</b><small>Le client appelle, on la place plus tard</small></span></button></div>`);
+  $("#ad-x").onclick = closeModal; $("#ad-job").onclick = () => openJobForm(); $("#ad-plan").onclick = openPlanForm;
+}
+// Grand titre de la page (texte différent possible sur téléphone) et résumé en dessous
+function setHead(title, sub = "", mobileTitle = "") {
+  $("#page-title").innerHTML = mobileTitle ? `<span class="d-only">${esc(title)}</span><span class="m-only">${esc(mobileTitle)}</span>` : esc(title);
+  $("#page-sub").textContent = sub;
 }
 
 async function go() {
@@ -180,9 +223,16 @@ async function go() {
   const mod = visibleModules().find((m) => m.id === wanted && !m.soon) || MODULES[0];
   current = mod.id;
   renderNav();
-  $("#page-title").textContent = mod.label;
-  $("#view").innerHTML = `<p class="loading">Chargement…</p>`;
-  try { await mod.render($("#view")); } catch (e) { fail(e, "Impossible de charger la page"); }
+  const v = $("#view");
+  // Même page (mise à jour en direct) : on remplace le contenu sans le vider, l'écran ne clignote pas
+  if (v.dataset.mod !== mod.id) {
+    v.dataset.mod = mod.id;
+    setHead(mod.label);
+    v.innerHTML = `<p class="loading">Chargement…</p>`;
+    v.classList.remove("enter"); void v.offsetWidth; v.classList.add("enter");
+    document.body.scrollTop = 0; window.scrollTo(0, 0);
+  }
+  try { await mod.render(v); } catch (e) { fail(e, "Impossible de charger la page"); }
 }
 
 // =====================================================================
@@ -529,27 +579,99 @@ function onReaction(payload) {
 // =====================================================================
 //  Accueil
 // =====================================================================
-// « Ma journée » : les interventions du jour du technicien, dans l'ordre, avec les actions directes
-function myDayHTML(mine) {
-  const next = mine.find((j) => j.status === "doing") || mine.find((j) => j.status === "todo");
-  return `<section class="panel myday"><h3>Ma journée${mine.length ? ` · ${mine.filter((j) => j.status === "done").length}/${mine.length} terminée${mine.length > 1 ? "s" : ""}` : ""}</h3>
-    ${mine.length ? `<ol class="md-list">${mine.map((j) => {
-      const addr = [j.address, j.city].filter(Boolean).join(", ");
-      return `<li class="md ${j.status} ${next && next.id === j.id ? "next" : ""}">
-        <button class="md-main" data-job="${j.id}">
-          <span class="md-time">${hhmm(j.time)}</span>
-          <span class="md-body"><b>${esc(j.client)}</b><span class="sub">${esc(typeLabel(j))}${j.city ? " · " + esc(j.city) : ""}</span>
-            ${(j.mates || []).length || j.tech_id !== me.id ? crewHTML(j) : ""}</span>
-          <span class="pill ${j.status === "done" && j.outcome ? OUTCOME_CLASS[j.outcome] : j.status}">${j.status === "done" && j.outcome ? OUTCOME[j.outcome] : STATUS[j.status]}</span>
-        </button>
-        ${j.status === "done" ? "" : `<div class="md-acts">
-          ${addr ? `<a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(addr)}" target="_blank" rel="noopener">Itinéraire</a>` : ""}
-          ${j.phone ? `<a class="btn" href="tel:${esc(j.phone.replace(/[^\d+]/g, ""))}">Appeler</a>` : ""}
-          ${j.status === "todo" ? `<button class="btn primary" data-md-start="${j.id}">Démarrer</button>` : `<button class="btn primary" data-md-finish="${j.id}">Terminer</button>`}
-        </div>`}
-      </li>`; }).join("")}</ol>` : `<p class="empty" style="padding:14px">Rien de prévu aujourd'hui. Profite !</p>`}
-  </section>`;
+// Fil du jour : les interventions dans l'ordre, avec l'heure actuelle au milieu
+let filScope = "all"; try { filScope = localStorage.getItem("ic-fil") || "all"; } catch (e) {}
+const mapsDir = (addr) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(addr)}`;
+const telOf = (p) => `tel:${String(p).replace(/[^\d+]/g, "")}`;
+const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+const minOf = (t) => { const [h, m] = String(t || "0:0").split(":").map(Number); return h * 60 + (m || 0); };
+const minOfDate = (s) => { const d = new Date(s); return ymd(d) === ymd(new Date()) ? d.getHours() * 60 + d.getMinutes() : null; };
+const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+function stateText(j) {
+  if (j.status === "done") { const m = durMin(j); return `${OUTCOME[j.outcome] || "Terminé"}${okDur(m) ? ` en ${fmtDur(m)}` : ""}`; }
+  if (j.status === "doing" && j.started_at) { const m = Math.round((Date.now() - new Date(j.started_at)) / 6e4); return okDur(m) ? `En cours depuis ${fmtDur(m)}` : "En cours"; }
+  return STATUS[j.status];
 }
+function filHTML(list) {
+  if (!list.length) return `<p class="fil-empty">Rien de prévu aujourd'hui.</p>`;
+  const mine = list.filter((j) => onJob(j, me.id));
+  const next = mine.find((j) => j.status === "doing") || mine.find((j) => j.status === "todo");
+  const line = `<li class="fil-now"><span>${clock(nowMin())}</span><i></i></li>`;
+  let drawn = false;
+  const rows = list.map((j) => {
+    const isNext = next && next.id === j.id, addr = [j.address, j.city].filter(Boolean).join(", ");
+    const before = !drawn && minOf(j.time) > nowMin() ? ((drawn = true), line) : "";
+    const cls = j.status === "done" ? `done ${j.outcome === "a_revoir" ? "redo" : ""}` : j.status === "doing" || isNext ? "live" : "todo";
+    return `${before}<li class="fil-row"><span class="fil-t">${hhmm(j.time)}</span><div class="fil-card ${cls}">
+      <button type="button" class="fil-main" data-job="${j.id}"><b>${esc(j.client)}</b>
+        <span>${esc(typeLabel(j))}${j.city ? `, ${esc(j.city)}` : ""}</span>
+        ${j.status !== "todo" ? `<span>${esc(stateText(j))}</span>` : ""}
+        ${crewOf(j).length > 1 || !onJob(j, me.id) ? crewHTML(j) : ""}</button>
+      ${isNext ? `<div class="fil-acts">
+        ${addr ? `<a class="btn" href="${mapsDir(addr)}" target="_blank" rel="noopener">${ICON.pin}Y aller</a>` : ""}
+        ${j.phone ? `<a class="btn" href="${esc(telOf(j.phone))}">${ICON.phone}Appeler</a>` : ""}
+        ${j.status === "todo" ? `<button class="btn cta" data-md-start="${j.id}">Démarrer</button>` : `<button class="btn cta" data-md-finish="${j.id}">Terminer</button>`}
+      </div>` : ""}</div></li>`;
+  }).join("");
+  return `<ol class="fil">${rows}${drawn ? "" : line}</ol>`;
+}
+
+// Ordinateur : une ligne par technicien, les interventions placées heure par heure
+let laneRange = [480, 1080];
+function lanesHTML(jobs, breaks, est) {
+  const now = nowMin();
+  const blocks = jobs.map((j) => {
+    const e = est[j.type]?.min || 60;
+    const from = (j.started_at && minOfDate(j.started_at)) ?? minOf(j.time);
+    let to = from + e;
+    if (j.status === "done") to = (j.done_at && minOfDate(j.done_at)) ?? to;
+    if (j.status === "doing") to = Math.max(to, now);
+    return { j, from, to: Math.max(to, from + 15) };
+  });
+  const pauses = breaks.map((b) => ({ b, from: minOfDate(b.started_at), to: minOfDate(b.ended_at) ?? 1439 })).filter((x) => x.from != null);
+  const all = [...blocks, ...pauses];
+  const start = Math.max(0, Math.min(480, ...all.map((x) => Math.floor(x.from / 60) * 60)));
+  const end = Math.min(1440, Math.max(1080, ...all.map((x) => Math.ceil(x.to / 60) * 60)));
+  laneRange = [start, end];
+  const pos = (m) => ((m - start) / (end - start)) * 100;
+  const hours = []; for (let h = start; h < end; h += 60) hours.push(h);
+  const team = profiles.filter((p) => p.role === "tech" || p.role === "admin").map((p) => ({ id: p.id, name: p.full_name.split(" ")[0] }));
+  if (blocks.some((x) => !crewOf(x.j).length)) team.push({ id: null, name: "Non attribué" });
+  const lane = (t) => {
+    const items = [...blocks.filter((x) => (t.id ? onJob(x.j, t.id) : !crewOf(x.j).length)), ...pauses.filter((x) => x.b.user_id === t.id)].sort((a, b) => a.from - b.from);
+    const rows = [];   // deux interventions qui se chevauchent se placent l'une sous l'autre
+    items.forEach((x) => { let r = rows.findIndex((e) => e <= x.from); if (r < 0) r = rows.length; rows[r] = x.to; x.row = r; });
+    const n = Math.max(1, rows.length);
+    const brk = pauses.find((x) => x.b.user_id === t.id && new Date(x.b.ended_at) > new Date());
+    const doing = items.find((x) => x.j?.status === "doing"), left = items.filter((x) => x.j?.status === "todo").length;
+    const state = brk ? `Pause jusqu'à ${hm(brk.b.ended_at)}` : doing ? "En intervention" : left ? `Libre, ${left} à faire` : "Libre";
+    return `<div class="lane"><div class="lane-who">${t.id ? avatar(t.id, true) : ""}<span><b>${esc(t.name)}</b><small>${state}</small></span></div>
+      <div class="lane-track" style="--rows:${n}" ${isAdmin() ? `data-lane="${t.id || ""}" title="Cliquer sur un créneau libre pour y placer une intervention"` : ""}>
+      ${items.map((x) => {
+        // Bloc court : on l'élargit pour lire le nom, sans jamais toucher le suivant
+        const nextFrom = Math.min(end, ...items.filter((y) => y !== x && y.row === x.row && y.from >= x.to).map((y) => y.from));
+        const w = (pos(x.to) - pos(x.from)).toFixed(2), room = (pos(nextFrom) - pos(x.from)).toFixed(2);
+        const st = `left:${pos(x.from).toFixed(2)}%;width:${x.b ? `calc(${w}% - 4px)` : `max(calc(${w}% - 4px),min(184px,calc(${room}% - 4px)))`};--row:${x.row}`;
+        if (x.b) return `<span class="lb pause" style="${st}"><b>Pause</b></span>`;
+        const j = x.j, mates = crewOf(j).filter((id) => id !== t.id).map((id) => nameOf(id).split(" ")[0]);
+        const sub = j.status === "todo" ? [`${hhmm(j.time)} ${typeLabel(j)}`, mates.length ? `avec ${mates.join(", ")}` : ""].filter(Boolean).reverse().join(", ") : stateText(j);
+        return `<button type="button" class="lb ${j.status === "todo" && mates.length ? "team" : j.status} ${j.outcome === "a_revoir" ? "redo" : ""}" data-job="${j.id}" style="${st}" title="${esc(`${j.client}, ${typeLabel(j)}${j.city ? ", " + j.city : ""}`)}"><b>${esc(j.client)}</b><small>${esc(sub)}</small></button>`;
+      }).join("")}</div></div>`;
+  };
+  return `<div class="lanes-wrap"><div class="lanes">
+    <div class="lane-hours"><span></span><div style="grid-template-columns:repeat(${hours.length},minmax(0,1fr))">${hours.map((h) => `<span>${h / 60} h</span>`).join("")}</div></div>
+    ${team.map(lane).join("")}
+    <div class="lane-now" aria-hidden="true"><i></i><b></b></div></div></div>`;
+}
+function drawNowLine() {
+  const n = $(".lane-now"); if (!n) return;
+  const m = nowMin(), [s0, e0] = laneRange;
+  n.hidden = m < s0 || m > e0;
+  n.style.setProperty("--x", ((m - s0) / (e0 - s0)) * 100 + "%");
+  n.querySelector("b").textContent = clock(m);
+}
+// L'heure avance toute seule tant que la page est ouverte
+setInterval(() => { drawNowLine(); const f = $(".fil-now span"); if (f) f.textContent = clock(nowMin()); }, 30000);
 function wireMyDay(view, mine) {
   view.querySelectorAll("[data-md-start]").forEach((b) => (b.onclick = async () => {
     b.disabled = true;
@@ -570,56 +692,64 @@ async function renderHome(view) {
   if (e1 || e2) return fail(e1 || e2);
 
   try { await loadProfiles(); } catch (e) {}
-  const { data: openBreaks } = await sb.from("breaks").select("user_id, started_at, ended_at").gt("ended_at", new Date().toISOString());
-  const breakOf = (id) => (openBreaks || []).find((x) => x.user_id === id);
+  const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+  const { data: dayBreaks } = await sb.from("breaks").select("user_id, started_at, ended_at").gte("started_at", midnight.toISOString());
+  const breaks = dayBreaks || [];
+  const breakOf = (id) => breaks.find((x) => x.user_id === id && new Date(x.ended_at) > new Date());
   const team = profiles.filter((p) => p.role === "tech" || p.role === "admin");
+  // Un technicien ne voit que ses propres interventions : on ne dit pas « libre » pour un collègue sans le savoir
   const teamState = (p) => {
     const br = breakOf(p.id);
-    if (br) return `<span class="pill doing">En pause déj jusqu'à ${hm(br.ended_at)}</span>`;
+    if (br) return `<span class="pill doing">En pause jusqu'à ${hm(br.ended_at)}</span>`;
     const doing = jobs.find((x) => onJob(x, p.id) && x.status === "doing");
-    if (doing) return `<span class="pill todo">En intervention · ${esc(doing.client)}</span>`;
-    return `<span class="pill ok">Disponible</span>`;
+    if (doing) return `<span class="pill todo">${esc(doing.client)}</span>`;
+    return isAdmin() || p.id === me.id ? `<span class="pill ok">Libre</span>` : "";
   };
   const waiting = isAdmin() ? profiles.filter((p) => p.role === "pending").length : 0;
-  const mine = isAdmin() ? jobs : jobs.filter((j) => onJob(j, me.id));
+  const mine = jobs.filter((j) => onJob(j, me.id));
+  const shown = isAdmin() ? jobs : mine;
   const alerts = items.filter((i) => level(i) !== "ok");
-  const left = mine.filter((j) => j.status !== "done").length;
-  const teamPanel = `<div class="panel"><h3>Équipe en ce moment</h3>
-      <ul class="list">${team.map((p) => `<li><span class="who">${avatar(p.id)}${esc(p.full_name)}${p.id === me.id ? ` <span class="sub">(toi)</span>` : ""}</span>${teamState(p)}</li>`).join("")
-        || `<li class="empty">Personne pour l'instant.</li>`}</ul>
-    </div>`;
+  const est = {};
+  if (isAdmin()) await Promise.all([...new Set(jobs.map((j) => j.type))].map(async (t) => { est[t] = await estimateFor(t).catch(() => null); }));
+
+  const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+  const nDone = shown.filter((j) => j.status === "done").length, nDoing = shown.filter((j) => j.status === "doing").length;
+  setHead(cap(fmtLong(new Date())), shown.length
+    ? [`${shown.length} intervention${shown.length > 1 ? "s" : ""}`, nDone ? `${nDone} terminée${nDone > 1 ? "s" : ""}` : "", nDoing ? `${nDoing} en cours` : ""].filter(Boolean).join(", ")
+    : "Aucune intervention aujourd'hui", `Salut ${me.full_name.split(" ")[0]}`);
+  const scoped = isAdmin() && filScope === "me" ? mine : shown;
 
   view.innerHTML = `
     ${waiting ? `<div class="banner"><span>${waiting} compte${waiting > 1 ? "s" : ""} en attente de validation.</span><a class="btn primary" href="#equipe">Voir l'équipe</a></div>` : ""}
-    ${"Notification" in window && Notification.permission === "default" ? `<div class="banner"><span>Active les notifications pour être prévenu de tes nouvelles interventions et de la fin de ta pause.</span><button class="btn primary" id="notif-on">Activer</button></div>` : ""}
+    ${"Notification" in window && Notification.permission === "default" ? `<div class="banner calm"><span>Active les notifications pour être prévenu de tes nouvelles interventions et de la fin de ta pause.</span><button class="btn primary" id="notif-on">Activer</button></div>` : ""}
     ${activeBreak(myBreak) ? `<div class="banner break-banner"><span>Tu es en pause déjeuner jusqu'à ${hm(myBreak.ended_at)}. Tu seras prévenu à la fin.</span><button class="btn" id="break-end">J'ai fini, je reprends</button></div>` : ""}
-    <p class="muted" style="margin:0">Bonjour ${esc(me.full_name.split(" ")[0])}, on est ${fmtLong(new Date())}.</p>
-    <section class="summary">
-      <div class="tile"><b>${mine.length}</b><span>intervention${mine.length > 1 ? "s" : ""} aujourd'hui</span></div>
-      <div class="tile"><b>${left}</b><span>encore à faire</span></div>
-      <div class="tile"><b>${mine.filter((j) => j.status === "doing").length}</b><span>en cours</span></div>
-      ${STOCK ? `<div class="tile ${alerts.length ? "alert" : ""}"><b>${alerts.length}</b><span>article${alerts.length > 1 ? "s" : ""} à recommander</span></div>`
-        : `<div class="tile"><b>${mine.filter((j) => j.status === "done").length}</b><span>terminée${mine.filter((j) => j.status === "done").length > 1 ? "s" : ""}</span></div>`}
+    ${isAdmin() ? `<div class="only-wide">${lanesHTML(jobs, breaks, est)}</div>` : ""}
+    <section class="${isAdmin() ? "only-narrow" : ""} fil-sec">
+      ${isAdmin() ? `<div class="seg fil-seg" role="group" aria-label="Interventions affichées"><button type="button" data-fil="all" aria-pressed="${filScope !== "me"}">Toute l'équipe</button><button type="button" data-fil="me" aria-pressed="${filScope === "me"}">Moi</button></div>` : ""}
+      ${filHTML(scoped)}
     </section>
-    ${!isAdmin() ? myDayHTML(mine) : ""}
-    <div class="two">
-      ${!isAdmin() ? "" : `<div class="panel"><h3>Interventions du jour</h3>
-        <ul class="list">${mine.length ? mine.map((j) => `
-          <li><button class="linkish" data-job="${j.id}">
-            <span><b>${hhmm(j.time)}</b> · ${esc(j.client)}</span>
-            <span class="sub">${esc(typeLabel(j))} · ${esc(j.city)}</span>${isAdmin() || (j.mates || []).length ? crewHTML(j) : ""}
-          </button><span class="pill ${j.status}">${STATUS[j.status]}</span></li>`).join("")
-          : `<li class="empty">Rien de prévu aujourd'hui.</li>`}</ul>
-      </div>`}
-      ${STOCK ? `<div class="panel"><h3>Stock à surveiller</h3>
+    <div id="toplan"></div>
+    ${STOCK ? `<div class="panel"><h3>Stock à surveiller</h3>
         <ul class="list">${alerts.length ? alerts.map((i) => `
           <li><span>${esc(i.name)}<br><span class="sub">${i.qty} en stock · seuil ${i.min_qty}</span></span><span class="pill ${level(i)}">${LEVEL[level(i)]}</span></li>`).join("")
-          : `<li class="empty">Tout est au-dessus du seuil.</li>`}</ul>
-      </div>` : teamPanel}
-    </div>
-    ${STOCK ? teamPanel : ""}
-    <div class="panel" id="badges-panel"><h3>Mes badges du mois</h3><div id="my-badges" style="padding:12px 14px;display:grid;gap:10px"><p class="muted" style="margin:0">Chargement…</p></div></div>
-    <div class="panel" id="feed-panel"><h3>Le fil de l'équipe</h3><ul class="list feed" id="feed"><li class="empty">Chargement…</li></ul></div>`;
+          : `<li class="empty">Tout est au-dessus du seuil.</li>`}</ul></div>` : ""}
+    <div class="panel ${isAdmin() ? "only-narrow" : ""}"><h3>L'équipe</h3>
+      <ul class="list">${team.map((p) => `<li><span class="who">${avatar(p.id, true)}${esc(p.full_name)}${p.id === me.id ? ` <span class="sub">(toi)</span>` : ""}</span>${teamState(p)}</li>`).join("")
+        || `<li class="empty">Personne pour l'instant.</li>`}</ul></div>
+    <div class="two">
+      <div class="panel" id="feed-panel"><h3>Le fil de l'équipe</h3><ul class="list feed" id="feed"><li class="empty">Chargement…</li></ul></div>
+      <div class="panel" id="badges-panel"><h3>Mes badges du mois</h3><div id="my-badges"><p class="muted" style="margin:0">Chargement…</p></div></div>
+    </div>`;
+  drawNowLine();
+  drawToPlan().catch(() => {});
+  view.querySelectorAll("[data-fil]").forEach((b) => (b.onclick = () => { filScope = b.dataset.fil; try { localStorage.setItem("ic-fil", filScope); } catch (e) {} go(); }));
+  // Clic sur un créneau libre : nouvelle intervention déjà remplie avec le technicien et l'heure
+  view.querySelectorAll("[data-lane]").forEach((t) => (t.onclick = (e) => {
+    if (e.target !== t) return;
+    const r = t.getBoundingClientRect(), [s0, e0] = laneRange;
+    const m = Math.min(1425, Math.max(0, Math.floor((s0 + ((e.clientX - r.left) / r.width) * (e0 - s0)) / 30) * 30));
+    openJobForm(null, { date: today, time: clock(m), tech_id: t.dataset.lane });
+  }));
   view.querySelectorAll("[data-job]").forEach((b) => (b.onclick = () => openJob(+b.dataset.job)));
   wireMyDay(view, mine);
   const be = $("#break-end"); if (be) be.onclick = openBreakEnd;
@@ -759,13 +889,13 @@ async function drawToPlan() {
   const { data, error } = await sb.from("to_plan").select("*").order("urgent", { ascending: false }).order("created_at");
   if (error || !$("#toplan")) { if (error && !/to_plan/.test(error.message)) console.warn(error); return; }
   if (!data.length) { box.innerHTML = ""; return; }
-  box.innerHTML = `<section class="panel toplan"><h3>À planifier <span class="nbadge static">${data.length}</span></h3>
-    <ul class="list">${data.map((d) => `<li>
+  box.innerHTML = `<section class="toplan"><h3>À planifier</h3>
+    <ul>${data.map((d) => `<li class="${d.urgent ? "urgent" : ""}">
       <span class="tp-main"><span><b>${esc(d.client)}</b>${d.urgent ? ` <span class="pill out">Urgent</span>` : ""}</span>
         <span class="sub">${esc([d.type + (d.poste ? " · " + d.poste : ""), d.city].filter(Boolean).join(" · "))}</span>
         ${d.note ? `<span class="tp-note">${esc(d.note)}</span>` : ""}
         <span class="sub">noté ${ago(d.created_at)}${d.created_by ? " par " + esc(nameOf(d.created_by)) : ""}</span></span>
-      ${isAdmin() || d.created_by === me.id ? `<span class="tp-acts">${isAdmin() ? `<button class="btn primary small" data-tp-plan="${d.id}">Planifier</button>` : ""}<button class="btn ghost small" data-tp-del="${d.id}" aria-label="Supprimer la demande">Supprimer</button></span>` : ""}
+      ${isAdmin() || d.created_by === me.id ? `<span class="tp-acts">${isAdmin() ? `<button class="btn primary" data-tp-plan="${d.id}">Planifier</button>` : ""}<button class="btn ghost" data-tp-del="${d.id}" aria-label="Supprimer la demande">Supprimer</button></span>` : ""}
     </li>`).join("")}</ul></section>`;
   box.querySelectorAll("[data-tp-plan]").forEach((b) => (b.onclick = () => {
     const d = data.find((x) => x.id === +b.dataset.tpPlan);
@@ -824,46 +954,52 @@ async function renderPlanning(view) {
   if (error) return fail(error);
   const todayStr = ymd(new Date());
 
+  const month = (d) => d.toLocaleDateString("fr-FR", { month: "long" });
+  const nLeft = jobs.filter((j) => j.status !== "done").length;
+  setHead(`Semaine du ${mon.getDate()}${month(mon) !== month(sat) ? " " + month(mon) : ""} au ${sat.getDate()} ${month(sat)}`,
+    jobs.length ? `${jobs.length} intervention${jobs.length > 1 ? "s" : ""}, ${nLeft ? `${nLeft} encore à faire` : "tout est terminé"}` : "Rien de prévu pour l'instant");
+  const dates = DAYS.map((_, i) => ymd(addDays(mon, i)));
+  if (!dates.includes(selDay)) selDay = dates.includes(todayStr) ? todayStr : dates[0];
+
   view.innerHTML = `
     <div class="toolbar">
       <div class="group">
-        <button class="btn" id="prev" aria-label="Semaine précédente">←</button>
-        <span class="weeklabel">Semaine du ${fmtShort(mon)} au ${fmtShort(sat)}</span>
-        <button class="btn" id="next" aria-label="Semaine suivante">→</button>
-        ${weekOffset !== 0 ? `<button class="btn small ghost" id="thisweek">Cette semaine</button>` : ""}
+        <button class="icon-btn" id="prev" aria-label="Semaine précédente">${ICON.prev}</button>
+        <button class="icon-btn" id="next" aria-label="Semaine suivante">${ICON.next}</button>
+        ${weekOffset !== 0 ? `<button class="btn" id="thisweek">Cette semaine</button>` : ""}
       </div>
-      <div class="group">${isAdmin() ? `
-        <select id="techf" aria-label="Filtrer par technicien"><option value="all">Tous les techniciens</option>
+      ${isAdmin() ? `<div class="group"><select id="techf" aria-label="Filtrer par technicien"><option value="all">Tous les techniciens</option>
           ${techs().map((t) => `<option value="${t.id}" ${techFilter === t.id ? "selected" : ""}>${esc(t.full_name)}</option>`).join("")}</select>
-        <button class="btn" id="newplan">+ À planifier</button>
-        <button class="btn primary" id="newjob">+ Nouvelle intervention</button>` : `<button class="btn" id="newplan">+ Demande client</button>`}
-      </div>
+        <button class="btn only-wide-i" id="newplan">Noter une demande</button></div>` : ""}
     </div>
-    <div id="toplan"></div>
+    <div class="strip" role="group" aria-label="Jour affiché">${dates.map((ds, i) => { const n = jobs.filter((j) => j.date === ds).length; return `<button type="button" data-strip="${ds}" aria-pressed="${ds === selDay}" class="${ds === todayStr ? "today" : ""}"><span>${DAYS[i].slice(0, 3)}</span><b>${parseYmd(ds).getDate()}</b><small>${n || ""}</small></button>`; }).join("")}</div>
     <div class="week">${DAYS.map((name, i) => {
-      const d = addDays(mon, i), ds = ymd(d);
-      const list = jobs.filter((j) => j.date === ds);
-      const hol = holidayOf(ds);
-      return `<div class="day ${ds === todayStr ? "today" : ""} ${hol ? "holiday" : ""}"><h3>${name} <small>${fmtShort(d)}</small></h3>
-        ${hol ? `<div class="hol-tag">Férié · ${hol}</div>` : ""}
-        ${list.length ? list.map((j) => `
-          <button class="job ${j.status} tc" data-job="${j.id}" style="--tc:${colorOf(j.tech_id)}">
-            <div class="row"><span class="t">${hhmm(j.time)}</span>${j.status === "done" && j.outcome ? `<span class="pill ${OUTCOME_CLASS[j.outcome]}">${OUTCOME[j.outcome]}</span>` : `<span class="pill ${j.status}">${STATUS[j.status]}</span>`}</div>
+      const ds = dates[i], list = jobs.filter((j) => j.date === ds), hol = holidayOf(ds);
+      return `<section class="day ${ds === todayStr ? "today" : ""} ${hol ? "holiday" : ""} ${ds === selDay ? "sel" : ""}" data-day="${ds}"><h3>${name} <b>${parseYmd(ds).getDate()}</b></h3>
+        ${hol ? `<div class="hol-tag">Férié, ${hol}</div>` : ""}
+        ${list.map((j) => `
+          <button class="job ${j.status} ${j.outcome === "a_revoir" ? "redo" : ""}" data-job="${j.id}">
+            <span class="t">${hhmm(j.time)}${j.status !== "todo" ? `<em>${j.status === "done" ? OUTCOME[j.outcome] || "Terminé" : "En cours"}</em>` : ""}</span>
             <span class="c">${esc(j.client)}</span>
-            <span class="m">${esc(typeLabel(j))}${j.city ? " · " + esc(j.city) : ""}</span>
+            <span class="m">${esc(typeLabel(j))}${j.city ? ", " + esc(j.city) : ""}</span>
             ${STOCK && j.status !== "done" && j.job_items?.length ? `<span class="m kit">${j.job_items.reduce((s, x) => s + x.qty, 0)} article${j.job_items.reduce((s, x) => s + x.qty, 0) > 1 ? "s" : ""} à prévoir</span>` : ""}
             ${isAdmin() || (j.mates || []).length ? crewHTML(j) : ""}
-          </button>`).join("") : `<div class="empty" style="padding:4px 2px">Rien de prévu</div>`}
-      </div>`;
-    }).join("")}</div>`;
+          </button>`).join("") || (hol ? "" : `<p class="day-empty">Rien de prévu</p>`)}
+      </section>`;
+    }).join("")}</div>
+    <div id="toplan"></div>`;
 
-  $("#newplan").onclick = () => openPlanForm();
+  const np = $("#newplan"); if (np) np.onclick = () => openPlanForm();
+  view.querySelectorAll("[data-strip]").forEach((b) => (b.onclick = () => {
+    selDay = b.dataset.strip;
+    view.querySelectorAll("[data-strip]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    view.querySelectorAll("[data-day]").forEach((d) => d.classList.toggle("sel", d.dataset.day === selDay));
+  }));
   drawToPlan().catch(() => {});
   $("#prev").onclick = () => { weekOffset--; go(); };
   $("#next").onclick = () => { weekOffset++; go(); };
   const tw = $("#thisweek"); if (tw) tw.onclick = () => { weekOffset = 0; go(); };
   const tf = $("#techf"); if (tf) tf.onchange = (e) => { techFilter = e.target.value; go(); };
-  const nj = $("#newjob"); if (nj) nj.onclick = () => openJobForm();
   view.querySelectorAll("[data-job]").forEach((b) => (b.onclick = () => openJob(+b.dataset.job)));
 }
 
@@ -1142,17 +1278,21 @@ async function openJob(id) {
   const done = j.status === "done";
 
   openModal(`
-    <div class="row"><h2>${esc(j.client)}${j.client_id ? ` <button class="btn ghost small" id="job-cli">Fiche client</button>` : ""}</h2>
-      <span class="pill ${done && j.outcome ? OUTCOME_CLASS[j.outcome] : j.status}">${done && j.outcome ? OUTCOME[j.outcome] : STATUS[j.status]}</span></div>
+    <header class="job-hero">
+      <button type="button" class="icon-btn" id="m-x" aria-label="Fermer">${ICON.prev}</button>
+      <h2>${esc(j.client)}</h2>
+      <p>${j.status === "todo" ? `Prévue ${j.date === ymd(new Date()) ? "aujourd'hui" : fmtLong(parseYmd(j.date))} à ${hhmm(j.time)}` : esc(stateText(j))}${addr ? `<br>${esc(addr)}` : ""}</p>
+    </header>
+    ${addr || j.phone || j.client_id ? `<div class="job-quick">
+      ${j.phone ? `<a href="${esc(telOf(j.phone))}">${ICON.phone}Appeler</a>` : ""}
+      ${addr ? `<a href="${mapsDir(addr)}" target="_blank" rel="noopener">${ICON.pin}Y aller</a>` : ""}
+      ${j.client_id ? `<button type="button" id="job-cli">${ICON.store}Client</button>` : ""}</div>` : ""}
+    <div class="job-what"><h3>${esc(j.type)}${j.poste ? `, ${esc(j.poste)}` : ""}</h3>${j.note ? `<p class="pre">${esc(j.note)}</p>` : ""}</div>
     <dl class="kv">
       <dt>Quand</dt><dd>${fmtLong(parseYmd(j.date))} à ${hhmm(j.time)}</dd>
       <dt>Durée</dt><dd id="job-dur">${okDur(durMin(j)) ? `<b>${fmtDur(durMin(j))}</b> <span class="muted">(réelle)</span>` : j.status === "doing" && j.started_at ? `en cours depuis ${hhmm(new Date(j.started_at).toTimeString())}` : `<span class="muted">…</span>`}</dd>
-      <dt>Adresse</dt><dd>${addr ? `${esc(addr)} · <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}" target="_blank" rel="noopener">Itinéraire</a>` : "—"}</dd>
-      <dt>Téléphone</dt><dd>${j.phone ? `<a href="tel:${esc(j.phone.replace(/\s/g, ""))}">${esc(j.phone)}</a>` : "—"}</dd>
-      <dt>Type</dt><dd>${esc(j.type)}</dd>
-      ${j.poste ? `<dt>Caisse / poste</dt><dd><b>${esc(j.poste)}</b></dd>` : ""}
+      ${j.phone ? `<dt>Téléphone</dt><dd>${esc(j.phone)}</dd>` : ""}
       <dt>${crewOf(j).length > 1 ? "Techniciens" : "Technicien"}</dt><dd>${crewHTML(j)}</dd>
-      <dt>Note</dt><dd>${esc(j.note || "—")}</dd>
     </dl>
     ${!done && planned?.length ? `<section class="planned-card"><h3>Matériel à prévoir</h3><ul class="used">${planned.map((p) =>
       `<li><b>${p.qty} ×</b> ${esc(p.items?.name || "Article supprimé")}${p.items?.location ? ` <span class="loc">${esc(p.items.location)}</span>` : ""}</li>`).join("")}</ul></section>` : ""}
@@ -1175,13 +1315,14 @@ async function openJob(id) {
     <div class="foot">
       ${isAdmin() && !done ? `<button class="btn ghost left" id="m-edit">Modifier</button>` : ""}
       ${isAdmin() && done ? `<button class="btn ghost left" id="m-again">Planifier un retour</button>` : ""}
-      <button class="btn ghost" id="m-close">Fermer</button>
+      ${done || !canAct ? `<button class="btn ghost" id="m-close">Fermer</button>` : ""}
       ${done ? `<button class="btn wa" id="m-share">Envoyer sur WhatsApp</button>` : ""}
-      ${canAct && j.status === "todo" ? `<button class="btn" id="m-start">Démarrer</button>` : ""}
-      ${canAct && !done ? `<button class="btn primary" id="m-finish">Terminer l'intervention</button>` : ""}
+      ${canAct && !done ? `<button class="btn ${j.status === "doing" ? "cta big" : "ghost"}" id="m-finish">Terminer</button>` : ""}
+      ${canAct && j.status === "todo" ? `<button class="btn cta big" id="m-start">Démarrer</button>` : ""}
     </div>`);
 
-  $("#m-close").onclick = closeModal;
+  $("#m-x").onclick = closeModal;
+  const mc = $("#m-close"); if (mc) mc.onclick = closeModal;
   const ed = $("#m-edit"); if (ed) ed.onclick = () => openJobForm(j);
   const jc = $("#job-cli"); if (jc) jc.onclick = () => openClient(j.client_id);
   const ag = $("#m-again"); if (ag) ag.onclick = () => openJobForm(null, {
@@ -2493,12 +2634,13 @@ async function loadUnread() {
   drawActBadge();
 }
 function drawActBadge() {
-  const a = document.querySelector('#nav a[href="#activite"]');
-  if (!a) return;
-  let b = a.querySelector(".nbadge");
-  if (!actUnread || current === "activite") { b?.remove(); return; }
-  if (!b) { b = document.createElement("span"); b.className = "nbadge"; a.appendChild(b); }
-  b.textContent = actUnread > 99 ? "99+" : actUnread;
+  [document.querySelector('#nav a[href="#activite"]'), $("#tab-more")].forEach((a) => {
+    if (!a) return;
+    let b = a.querySelector(".nbadge");
+    if (!isAdmin() || !actUnread || current === "activite") { b?.remove(); return; }
+    if (!b) { b = document.createElement("span"); b.className = "nbadge"; a.appendChild(b); }
+    b.textContent = actUnread > 99 ? "99+" : actUnread;
+  });
 }
 
 // Notification d'activité : carte bien visible dans l'appli + notification du téléphone / de l'ordinateur
@@ -2792,10 +2934,11 @@ async function renderDashboard(view) {
 // =====================================================================
 function openModal(html) {
   $("#modal").innerHTML = html;
-  $("#backdrop").classList.add("open");
+  $("#modal").scrollTop = 0;
+  $("#backdrop").classList.add("open"); document.documentElement.classList.add("modal-open");
   const f = $("#modal").querySelector("input, select, textarea, button"); if (f) f.focus();
 }
-function closeModal() { $("#backdrop").classList.remove("open"); $("#modal").innerHTML = ""; }
+function closeModal() { document.documentElement.classList.remove("modal-open"); $("#backdrop").classList.remove("open"); $("#modal").innerHTML = ""; }
 $("#backdrop").addEventListener("click", (e) => { if (e.target.id === "backdrop") closeModal(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 
@@ -3054,7 +3197,8 @@ async function askNotifications() {
 }
 async function logout() {
   try {
-    const sub = pushSupported() ? await (await navigator.serviceWorker.ready).pushManager.getSubscription() : null;
+    const reg = pushSupported() ? await navigator.serviceWorker.getRegistration() : null;   // pas « ready » : il attend sans fin si rien n'est installé
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
     if (sub) { await sb.rpc("remove_push_subscription", { p_endpoint: sub.endpoint }); await sub.unsubscribe(); }
   } catch (e) {}
   pushActive = false;
@@ -3113,7 +3257,7 @@ function subscribeRealtime() {
   };
   channel = sb.channel("infoconcept")
     .on("postgres_changes", { event: "*", schema: "public", table: "jobs" }, (p) => { onJobChange(p); refresh(); })
-    .on("postgres_changes", { event: "*", schema: "public", table: "to_plan" }, () => { if (current === "planning") drawToPlan().catch(() => {}); })
+    .on("postgres_changes", { event: "*", schema: "public", table: "to_plan" }, () => { if (current === "planning" || current === "accueil") drawToPlan().catch(() => {}); })
     .on("postgres_changes", { event: "*", schema: "public", table: "items" }, refresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "requests" }, refresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "job_items" }, refresh)
