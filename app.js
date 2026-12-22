@@ -57,7 +57,67 @@ function colorOf(id) {
   return TECH_COLORS[h % TECH_COLORS.length];
 }
 const initialOf = (id) => (nameOf(id) || "?").trim().charAt(0).toUpperCase();
-const avatar = (id, big = false) => `<span class="tav${big ? " big" : ""}" style="--tc:${colorOf(id)}" title="${esc(nameOf(id))}">${esc(initialOf(id))}</span>`;
+const photoOf = new Map();   // id -> adresse locale de la photo de profil
+const avatar = (id, big = false) => `<span class="tav${big ? " big" : ""}${photoOf.has(id) ? " ph" : ""}" style="--tc:${colorOf(id)}" title="${esc(nameOf(id))}">${photoOf.has(id) ? `<img src="${photoOf.get(id)}" alt="">` : esc(initialOf(id))}</span>`;
+function setPhoto(id, dataUrl) {
+  if (photoOf.has(id)) { const old = photoOf.get(id); setTimeout(() => URL.revokeObjectURL(old), 5000); photoOf.delete(id); }
+  if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(dataUrl || "")) return;
+  const bin = atob(dataUrl.split(",")[1]), bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  photoOf.set(id, URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" })));
+}
+let avatarChannel = null;
+async function loadAvatars() {
+  const { data, error } = await sb.from("avatars").select("user_id, photo");
+  if (error) return;   // 27-photos-profil.sql pas encore lancé : on garde les initiales
+  data.forEach((a) => setPhoto(a.user_id, a.photo));
+  drawMe();
+  if (!avatarChannel) avatarChannel = sb.channel("infoconcept-avatars")
+    .on("postgres_changes", { event: "*", schema: "public", table: "avatars" }, (p) => {
+      const id = p.new?.user_id || p.old?.user_id; if (!id) return;
+      setPhoto(id, p.new?.photo); drawMe();
+      if (!$("#backdrop").classList.contains("open") && !dragging) go();
+    }).subscribe();
+}
+function drawMe() {
+  const b = $("#me-name"); if (!b || !me) return;
+  b.innerHTML = `${avatar(me.id, true)}<span><b>${esc(me.full_name)}</b><small>${isAdmin() ? "Admin" : "Technicien"}</small></span>`;
+}
+// Photo carrée 192 px, centrée
+async function squarePhoto(file) {
+  let src;
+  try { src = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+  catch (e) { throw new Error("Cette image n'est pas lisible. Essaie avec une autre photo."); }
+  const n = Math.min(src.width, src.height), c = document.createElement("canvas"); c.width = c.height = 192;
+  const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, 192, 192); x.imageSmoothingQuality = "high";
+  x.drawImage(src, (src.width - n) / 2, (src.height - n) * 0.4, n, n, 0, 0, 192, 192);
+  let q = 0.85, url = c.toDataURL("image/jpeg", q);
+  while (url.length > 60000 && q > 0.4) url = c.toDataURL("image/jpeg", (q -= 0.12));
+  return url;
+}
+function openMe() {
+  openModal(`<div class="row"><h2>Ma photo de profil</h2><button type="button" class="icon-btn" id="me-x" aria-label="Fermer">${ICON.close}</button></div>
+    <div class="me-photo">${avatar(me.id, true)}<p>Elle remplace ton initiale partout dans l'appli : planning, équipe et fil. Toute l'équipe la voit.</p></div>
+    <p class="error" id="me-err"></p>
+    <div class="foot">${photoOf.has(me.id) ? `<button class="btn ghost danger left" id="me-del">Retirer ma photo</button>` : ""}
+      <label class="btn primary" id="me-pick"><input type="file" accept="image/*" hidden id="me-file"><span>${photoOf.has(me.id) ? "Changer de photo" : "Choisir une photo"}</span></label></div>`);
+  $("#me-x").onclick = closeModal;
+  const says = (e) => ($("#me-err").textContent = /avatars/.test(e.message) && /exist|find|schema/i.test(e.message) ? "Mise à jour à faire côté serveur (27-photos-profil.sql)." : e.message);
+  $("#me-file").onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    $("#me-pick span").textContent = "Envoi…"; $("#me-err").textContent = "";
+    try {
+      const photo = await squarePhoto(f);
+      const { error } = await sb.from("avatars").upsert({ user_id: me.id, photo, updated_at: new Date().toISOString() });
+      if (error) throw error;
+      setPhoto(me.id, photo); drawMe(); closeModal(); toast("Photo enregistrée"); go();
+    } catch (err) { says(err); $("#me-pick span").textContent = "Choisir une photo"; }
+  };
+  const del = $("#me-del"); if (del) del.onclick = async () => {
+    const { error } = await sb.from("avatars").delete().eq("user_id", me.id);
+    if (error) return says(error);
+    setPhoto(me.id, null); drawMe(); closeModal(); toast("Photo retirée"); go();
+  };
+}
 const crewHTML = (j) => { const c = crewOf(j); return `<span class="crew">${c.map((id) => avatar(id)).join("")}<span class="crew-n">${esc(c.length > 1 ? c.map((id) => nameOf(id).split(" ")[0]).join(" + ") : crewNames(j))}</span></span>`; };
 const STATUS = { todo: "À faire", doing: "En cours", done: "Terminé" };
 const LEVEL = { ok: "OK", low: "Stock bas", out: "Rupture" };
@@ -189,12 +249,12 @@ function renderNav() {
 }
 // Téléphone : le reste du menu
 function openMore() {
-  openModal(`<div class="row"><h2>${esc(me.full_name)}</h2><button type="button" class="icon-btn" id="mo-x" aria-label="Fermer">${ICON.close}</button></div>
+  openModal(`<div class="row"><button type="button" class="me-line" id="mo-me">${avatar(me.id, true)}<span><b>${esc(me.full_name)}</b><small>${photoOf.has(me.id) ? "Changer ma photo" : "Ajouter ma photo"}</small></span></button><button type="button" class="icon-btn" id="mo-x" aria-label="Fermer">${ICON.close}</button></div>
     <nav class="more-list" aria-label="Autres pages">${visibleModules().filter((m) => !m.soon && !TABS.includes(m.id)).map((m) =>
       `<a href="#${m.id}" ${m.id === current ? 'aria-current="page"' : ""}>${m.icon}<span>${m.label}</span>${m.id === "activite" && actUnread && current !== "activite" ? `<span class="nbadge">${actUnread}</span>` : ""}</a>`).join("")}
       <button type="button" id="mo-theme">${THEME_ICON[getTheme()]}<span>Thème : ${THEME_LABEL[getTheme()].toLowerCase()}</span></button>
       <button type="button" id="mo-out">${$("#logout svg").outerHTML}<span>Déconnexion</span></button></nav>`);
-  $("#mo-x").onclick = closeModal;
+  $("#mo-x").onclick = closeModal; $("#mo-me").onclick = openMe;
   $("#mo-theme").onclick = () => { nextTheme(); openMore(); $("#mo-theme").focus(); };
   $("#mo-out").onclick = () => { closeModal(); logout(); };
   $$(".more-list a").forEach((a) => a.addEventListener("click", closeModal));
@@ -209,6 +269,15 @@ function openAdd() {
 function setHead(title, sub = "", mobileTitle = "") {
   $("#page-title").innerHTML = mobileTitle ? `<span class="d-only">${esc(title)}</span><span class="m-only">${esc(mobileTitle)}</span>` : esc(title);
   $("#page-sub").textContent = sub;
+}
+
+// Formes grises pendant le chargement, à la place d'un texte
+const bone = (w, h = 16, r = 8) => `<i class="bone" style="width:${w};height:${h}px;border-radius:${r}px"></i>`;
+const boneRows = (n) => Array.from({ length: n }, (_, k) => `<div class="bone-row">${bone("34px", 34, 17)}<span>${bone(`${62 - (k * 13) % 28}%`)}${bone(`${40 - (k * 7) % 18}%`, 12)}</span></div>`).join("");
+function skeleton(id) {
+  const blocks = (n, h) => `<div class="bone-grid">${Array.from({ length: n }, () => bone("100%", h, 16)).join("")}</div>`;
+  const body = id === "accueil" ? boneRows(6) : id === "planning" ? blocks(6, 150) : id === "tableau" || id === "fiches" ? blocks(6, 110) : `${bone("100%", 46, 12)}${boneRows(6)}`;
+  return `<div class="skel" role="status" aria-label="Chargement">${body}</div>`;
 }
 
 async function go() {
@@ -228,7 +297,7 @@ async function go() {
   if (v.dataset.mod !== mod.id) {
     v.dataset.mod = mod.id;
     setHead(mod.label);
-    v.innerHTML = `<p class="loading">Chargement…</p>`;
+    v.innerHTML = skeleton(mod.id);
     v.classList.remove("enter"); void v.offsetWidth; v.classList.add("enter");
     document.body.scrollTop = 0; window.scrollTo(0, 0);
   }
@@ -586,13 +655,28 @@ const telOf = (p) => `tel:${String(p).replace(/[^\d+]/g, "")}`;
 const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
 const minOf = (t) => { const [h, m] = String(t || "0:0").split(":").map(Number); return h * 60 + (m || 0); };
 const minOfDate = (s) => { const d = new Date(s); return ymd(d) === ymd(new Date()) ? d.getHours() * 60 + d.getMinutes() : null; };
+const chronoText = (iso) => { const t = Math.max(0, Math.floor((Date.now() - new Date(iso)) / 1000)), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = t % 60; return `${h ? h + ":" + String(m).padStart(2, "0") : m}:${String(x).padStart(2, "0")}`; };
+// Chrono d'une intervention en cours ; au-delà de 12 h c'est un oubli, on n'affiche pas de temps
+const liveSince = (j) => j.status === "doing" && j.started_at && Date.now() - new Date(j.started_at) < 12 * 36e5;
+const chronoPct = (iso, est) => Math.min(100, ((Date.now() - new Date(iso)) / 6e4 / est) * 100);
+function chronoHTML(j, est) {
+  if (!liveSince(j)) return "";
+  const over = est && (Date.now() - new Date(j.started_at)) / 6e4 > est;
+  return `<span class="chrono"><span class="chrono-t" data-since="${esc(j.started_at)}">${chronoText(j.started_at)}</span>
+    ${est ? `<small>${over ? `plus long que d'habitude (${fmtDur(est)})` : `sur ${fmtDur(est)} d'habitude`}</small><i class="chrono-bar"><i data-bar="${esc(j.started_at)}" data-est="${est}" style="width:${chronoPct(j.started_at, est).toFixed(1)}%" class="${over ? "over" : ""}"></i></i>` : ""}</span>`;
+}
+setInterval(() => {
+  if (document.hidden) return;
+  $$("[data-since]").forEach((e) => (e.textContent = chronoText(e.dataset.since)));
+  $$("[data-bar]").forEach((e) => { const v = chronoPct(e.dataset.bar, +e.dataset.est); e.style.width = v.toFixed(1) + "%"; e.classList.toggle("over", v >= 100); });
+}, 1000);
 const clock = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 function stateText(j) {
   if (j.status === "done") { const m = durMin(j); return `${OUTCOME[j.outcome] || "Terminé"}${okDur(m) ? ` en ${fmtDur(m)}` : ""}`; }
   if (j.status === "doing" && j.started_at) { const m = Math.round((Date.now() - new Date(j.started_at)) / 6e4); return okDur(m) ? `En cours depuis ${fmtDur(m)}` : "En cours"; }
   return STATUS[j.status];
 }
-function filHTML(list) {
+function filHTML(list, est = {}) {
   if (!list.length) return `<p class="fil-empty">Rien de prévu aujourd'hui.</p>`;
   const mine = list.filter((j) => onJob(j, me.id));
   const next = mine.find((j) => j.status === "doing") || mine.find((j) => j.status === "todo");
@@ -605,7 +689,8 @@ function filHTML(list) {
     return `${before}<li class="fil-row"><span class="fil-t">${hhmm(j.time)}</span><div class="fil-card ${cls}">
       <button type="button" class="fil-main" data-job="${j.id}"><b>${esc(j.client)}</b>
         <span>${esc(typeLabel(j))}${j.city ? `, ${esc(j.city)}` : ""}</span>
-        ${j.status !== "todo" ? `<span>${esc(stateText(j))}</span>` : ""}
+        ${j.status !== "todo" && !liveSince(j) ? `<span>${esc(stateText(j))}</span>` : ""}
+        ${chronoHTML(j, est[j.type]?.min)}
         ${crewOf(j).length > 1 || !onJob(j, me.id) ? crewHTML(j) : ""}</button>
       ${isNext ? `<div class="fil-acts">
         ${addr ? `<a class="btn" href="${mapsDir(addr)}" target="_blank" rel="noopener">${ICON.pin}Y aller</a>` : ""}
@@ -618,6 +703,74 @@ function filHTML(list) {
 
 // Ordinateur : une ligne par technicien, les interventions placées heure par heure
 let laneRange = [480, 1080];
+let dragging = false;   // pendant un glisser, la page ne se rafraîchit pas
+const laneAt = (x, y) => $$("[data-lane]").find((t) => { const r = t.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; });
+const laneTime = (track, x) => {
+  const r = track.getBoundingClientRect(), [s0, e0] = laneRange;
+  return Math.max(0, Math.min(1425, Math.round((s0 + ((x - r.left) / r.width) * (e0 - s0)) / 15) * 15));
+};
+// el : ce qu'on attrape ; dx : écart entre le doigt et le début du bloc ; drop(piste, minutes)
+function makeDrag(el, { ghost, drop }) {
+  el.addEventListener("pointerdown", (e) => {
+    if (e.button || e.pointerType === "touch" || e.target.closest(".btn")) return;
+    const x0 = e.clientX, y0 = e.clientY, box = el.getBoundingClientRect(), off = ghost ? 14 : x0 - box.left;
+    let g = null, tag = null, over = null;
+    const move = (ev) => {
+      if (!g) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+        dragging = true; document.body.classList.add("dragging");
+        g = document.createElement("div"); g.className = "drag-ghost"; g.innerHTML = ghost || el.innerHTML;
+        if (!ghost) { g.style.width = box.width + "px"; g.style.height = box.height + "px"; el.classList.add("lifted"); }
+        tag = document.createElement("b"); tag.className = "drag-time"; document.body.append(g, tag);
+      }
+      ev.preventDefault();
+      const left = ev.clientX - off, top = ghost ? ev.clientY + 10 : ev.clientY - (y0 - box.top);
+      g.style.transform = `translate(${left}px,${top}px)`;
+      const t = laneAt(ev.clientX, ev.clientY), ok = t && t.dataset.lane;
+      if (over !== t) { over?.classList.remove("drop"); if (ok) t.classList.add("drop"); over = ok ? t : null; }
+      tag.hidden = !ok;
+      if (ok) { tag.textContent = `${clock(laneTime(t, ghost ? ev.clientX : left))} ${firstName(t.dataset.lane)}`; tag.style.transform = `translate(${left}px,${top - 32}px)`; }
+    };
+    const end = (ev) => {
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", end); window.removeEventListener("pointercancel", end); window.removeEventListener("keydown", esc_, true);
+      if (!g) return;
+      const t = over, m = t ? laneTime(t, ghost ? ev.clientX : ev.clientX - off) : 0;
+      g.remove(); tag.remove(); over?.classList.remove("drop"); el.classList.remove("lifted"); document.body.classList.remove("dragging");
+      // le clic qui suit un glisser ne doit rien ouvrir
+      const stop = (c) => { c.stopPropagation(); c.preventDefault(); };
+      window.addEventListener("click", stop, { capture: true, once: true });
+      setTimeout(() => { window.removeEventListener("click", stop, true); dragging = false; }, 60);
+      if (t && ev.type === "pointerup") drop(t.dataset.lane, m);
+    };
+    const esc_ = (k) => { if (k.key === "Escape") { k.stopPropagation(); over?.classList.remove("drop"); over = null; end({ type: "cancel" }); } };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", end); window.addEventListener("pointercancel", end); window.addEventListener("keydown", esc_, true);
+  });
+  el.addEventListener("dragstart", (e) => e.preventDefault());
+}
+// Intervention posée ailleurs : on confirme avant, parce que les techniciens reçoivent une notification
+function askMove(j, from, to, m) {
+  const time = clock(m), crew = crewOf(j), change = {};
+  if (time !== hhmm(j.time)) change.time = time;
+  if (to !== from && !crew.includes(to)) {
+    if (!j.tech_id || j.tech_id === from) change.tech_id = to;
+    else change.mates = (j.mates || []).map((id) => (id === from ? to : id));
+  }
+  if (!Object.keys(change).length) return;
+  const who = change.tech_id || change.mates;
+  openModal(`<h2>Déplacer ${esc(j.client)} ?</h2>
+    <dl class="kv move-kv">${change.time ? `<dt>Heure</dt><dd><b>${time}</b> <span class="muted">au lieu de ${hhmm(j.time)}</span></dd>` : ""}
+      ${who ? `<dt>Technicien</dt><dd><b>${esc(firstName(to))}</b>${from ? ` <span class="muted">au lieu de ${esc(firstName(from))}</span>` : ""}</dd>` : ""}</dl>
+    <p class="muted" style="margin:0">Les personnes concernées seront prévenues.</p><p class="error" id="mv-err"></p>
+    <div class="foot"><button class="btn ghost" id="mv-no">Annuler</button><button class="btn primary" id="mv-ok">Déplacer</button></div>`);
+  $("#mv-no").onclick = closeModal; $("#mv-ok").focus();
+  $("#mv-ok").onclick = async () => {
+    $("#mv-ok").disabled = true; localJobEdit = Date.now();
+    // seulement si elle n'a pas démarré entre-temps
+    const { data, error } = await sb.from("jobs").update(change).eq("id", j.id).eq("status", "todo").select("id");
+    if (error || !data?.length) { $("#mv-ok").disabled = false; return ($("#mv-err").textContent = error ? error.message : "Cette intervention vient de démarrer, elle ne peut plus être déplacée."); }
+    closeModal(); toast("Intervention déplacée"); go();
+  };
+}
 function lanesHTML(jobs, breaks, est) {
   const now = nowMin();
   const blocks = jobs.map((j) => {
@@ -646,7 +799,7 @@ function lanesHTML(jobs, breaks, est) {
     const doing = items.find((x) => x.j?.status === "doing"), left = items.filter((x) => x.j?.status === "todo").length;
     const state = brk ? `Pause jusqu'à ${hm(brk.b.ended_at)}` : doing ? "En intervention" : left ? `Libre, ${left} à faire` : "Libre";
     return `<div class="lane"><div class="lane-who">${t.id ? avatar(t.id, true) : ""}<span><b>${esc(t.name)}</b><small>${state}</small></span></div>
-      <div class="lane-track" style="--rows:${n}" ${isAdmin() ? `data-lane="${t.id || ""}" title="Cliquer sur un créneau libre pour y placer une intervention"` : ""}>
+      <div class="lane-track" style="--rows:${n}" ${isAdmin() ? `data-lane="${t.id || ""}" title="Clique sur un créneau libre pour y placer une intervention"` : ""}>
       ${items.map((x) => {
         // Bloc court : on l'élargit pour lire le nom, sans jamais toucher le suivant
         const nextFrom = Math.min(end, ...items.filter((y) => y !== x && y.row === x.row && y.from >= x.to).map((y) => y.from));
@@ -655,7 +808,7 @@ function lanesHTML(jobs, breaks, est) {
         if (x.b) return `<span class="lb pause" style="${st}"><b>Pause</b></span>`;
         const j = x.j, mates = crewOf(j).filter((id) => id !== t.id).map((id) => nameOf(id).split(" ")[0]);
         const sub = j.status === "todo" ? [`${hhmm(j.time)} ${typeLabel(j)}`, mates.length ? `avec ${mates.join(", ")}` : ""].filter(Boolean).reverse().join(", ") : stateText(j);
-        return `<button type="button" class="lb ${j.status === "todo" && mates.length ? "team" : j.status} ${j.outcome === "a_revoir" ? "redo" : ""}" data-job="${j.id}" style="${st}" title="${esc(`${j.client}, ${typeLabel(j)}${j.city ? ", " + j.city : ""}`)}"><b>${esc(j.client)}</b><small>${esc(sub)}</small></button>`;
+        return `<button type="button" class="lb ${j.status === "todo" && mates.length ? "team" : j.status} ${j.outcome === "a_revoir" ? "redo" : ""}" data-job="${j.id}" style="${st}" title="${esc(`${j.client}, ${typeLabel(j)}${j.city ? ", " + j.city : ""}`)}"><b>${esc(j.client)}</b><small>${liveSince(j) ? `En cours <span data-since="${esc(j.started_at)}">${chronoText(j.started_at)}</span>` : esc(sub)}</small></button>`;
       }).join("")}</div></div>`;
   };
   return `<div class="lanes-wrap"><div class="lanes">
@@ -669,6 +822,8 @@ function drawNowLine() {
   n.hidden = m < s0 || m > e0;
   n.style.setProperty("--x", ((m - s0) / (e0 - s0)) * 100 + "%");
   n.querySelector("b").textContent = clock(m);
+  // l'heure masquée par l'étiquette orange s'efface
+  $$(".lane-hours div span").forEach((e, k) => { const h = s0 + k * 60; e.style.visibility = m > h - 18 && m < h + 40 ? "hidden" : ""; });
 }
 // L'heure avance toute seule tant que la page est ouverte
 setInterval(() => { drawNowLine(); const f = $(".fil-now span"); if (f) f.textContent = clock(nowMin()); }, 30000);
@@ -710,7 +865,7 @@ async function renderHome(view) {
   const shown = isAdmin() ? jobs : mine;
   const alerts = items.filter((i) => level(i) !== "ok");
   const est = {};
-  if (isAdmin()) await Promise.all([...new Set(jobs.map((j) => j.type))].map(async (t) => { est[t] = await estimateFor(t).catch(() => null); }));
+  await Promise.all([...new Set((isAdmin() ? jobs : mine.filter((j) => j.status === "doing")).map((j) => j.type))].map(async (t) => { est[t] = await estimateFor(t).catch(() => null); }));
 
   const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
   const nDone = shown.filter((j) => j.status === "done").length, nDoing = shown.filter((j) => j.status === "doing").length;
@@ -726,7 +881,7 @@ async function renderHome(view) {
     ${isAdmin() ? `<div class="only-wide">${lanesHTML(jobs, breaks, est)}</div>` : ""}
     <section class="${isAdmin() ? "only-narrow" : ""} fil-sec">
       ${isAdmin() ? `<div class="seg fil-seg" role="group" aria-label="Interventions affichées"><button type="button" data-fil="all" aria-pressed="${filScope !== "me"}">Toute l'équipe</button><button type="button" data-fil="me" aria-pressed="${filScope === "me"}">Moi</button></div>` : ""}
-      ${filHTML(scoped)}
+      ${filHTML(scoped, est)}
     </section>
     <div id="toplan"></div>
     ${STOCK ? `<div class="panel"><h3>Stock à surveiller</h3>
@@ -737,11 +892,15 @@ async function renderHome(view) {
       <ul class="list">${team.map((p) => `<li><span class="who">${avatar(p.id, true)}${esc(p.full_name)}${p.id === me.id ? ` <span class="sub">(toi)</span>` : ""}</span>${teamState(p)}</li>`).join("")
         || `<li class="empty">Personne pour l'instant.</li>`}</ul></div>
     <div class="two">
-      <div class="panel" id="feed-panel"><h3>Le fil de l'équipe</h3><ul class="list feed" id="feed"><li class="empty">Chargement…</li></ul></div>
-      <div class="panel" id="badges-panel"><h3>Mes badges du mois</h3><div id="my-badges"><p class="muted" style="margin:0">Chargement…</p></div></div>
+      <div class="panel" id="feed-panel"><h3>Le fil de l'équipe</h3><ul class="list feed" id="feed"><li class="skel">${boneRows(3)}</li></ul></div>
+      <div class="panel" id="badges-panel"><h3>Mes badges du mois</h3><div id="my-badges"><div class="skel"><div class="bone-grid">${bone("100%", 120, 14)}${bone("100%", 120, 14)}${bone("100%", 120, 14)}</div></div></div></div>
     </div>`;
   drawNowLine();
   drawToPlan().catch(() => {});
+  if (isAdmin()) view.querySelectorAll(".lanes .lb.todo, .lanes .lb.team").forEach((b) => {
+    const j = jobs.find((x) => x.id === +b.dataset.job), from = b.closest("[data-lane]").dataset.lane;
+    if (j?.status === "todo") makeDrag(b, { drop: (to, m) => askMove(j, from, to, m) });
+  });
   view.querySelectorAll("[data-fil]").forEach((b) => (b.onclick = () => { filScope = b.dataset.fil; try { localStorage.setItem("ic-fil", filScope); } catch (e) {} go(); }));
   // Clic sur un créneau libre : nouvelle intervention déjà remplie avec le technicien et l'heure
   view.querySelectorAll("[data-lane]").forEach((t) => (t.onclick = (e) => {
@@ -889,18 +1048,24 @@ async function drawToPlan() {
   const { data, error } = await sb.from("to_plan").select("*").order("urgent", { ascending: false }).order("created_at");
   if (error || !$("#toplan")) { if (error && !/to_plan/.test(error.message)) console.warn(error); return; }
   if (!data.length) { box.innerHTML = ""; return; }
-  box.innerHTML = `<section class="toplan"><h3>À planifier</h3>
-    <ul>${data.map((d) => `<li class="${d.urgent ? "urgent" : ""}">
+  const canDrag = isAdmin() && !!$(".lanes");
+  box.innerHTML = `<section class="toplan ${canDrag ? "can-drag" : ""}"><h3>À planifier</h3>${canDrag ? `<p class="drag-hint">Attrape une demande et pose-la sur un technicien, à l'heure voulue.</p>` : ""}
+    <ul>${data.map((d) => `<li class="${d.urgent ? "urgent" : ""}" data-tp="${d.id}">
       <span class="tp-main"><span><b>${esc(d.client)}</b>${d.urgent ? ` <span class="pill out">Urgent</span>` : ""}</span>
         <span class="sub">${esc([d.type + (d.poste ? " · " + d.poste : ""), d.city].filter(Boolean).join(" · "))}</span>
         ${d.note ? `<span class="tp-note">${esc(d.note)}</span>` : ""}
         <span class="sub">noté ${ago(d.created_at)}${d.created_by ? " par " + esc(nameOf(d.created_by)) : ""}</span></span>
       ${isAdmin() || d.created_by === me.id ? `<span class="tp-acts">${isAdmin() ? `<button class="btn primary" data-tp-plan="${d.id}">Planifier</button>` : ""}<button class="btn ghost" data-tp-del="${d.id}" aria-label="Supprimer la demande">Supprimer</button></span>` : ""}
     </li>`).join("")}</ul></section>`;
-  box.querySelectorAll("[data-tp-plan]").forEach((b) => (b.onclick = () => {
-    const d = data.find((x) => x.id === +b.dataset.tpPlan);
-    openJobForm(null, { client: d.client, client_id: d.client_id, phone: d.phone, city: d.city, address: d.address, type: d.type || JOB_TYPES[0], poste: d.poste, note: d.note, _fromPlan: d.id });
-  }));
+  const plan = (id, extra = {}) => {
+    const d = data.find((x) => x.id === id);
+    openJobForm(null, { ...extra, client: d.client, client_id: d.client_id, phone: d.phone, city: d.city, address: d.address, type: d.type || JOB_TYPES[0], poste: d.poste, note: d.note, _fromPlan: d.id });
+  };
+  box.querySelectorAll("[data-tp-plan]").forEach((b) => (b.onclick = () => plan(+b.dataset.tpPlan)));
+  if (canDrag) box.querySelectorAll("[data-tp]").forEach((li) => {
+    const d = data.find((x) => x.id === +li.dataset.tp);
+    makeDrag(li, { ghost: `<b>${esc(d.client)}</b><small>${esc(d.type || "")}</small>`, drop: (to, m) => plan(d.id, { date: ymd(new Date()), time: clock(m), tech_id: to }) });
+  });
   box.querySelectorAll("[data-tp-del]").forEach((b) => (b.onclick = async () => {
     if (b.dataset.confirm !== "1") { b.dataset.confirm = "1"; b.textContent = "Confirmer"; return; }
     const { error } = await sb.from("to_plan").delete().eq("id", +b.dataset.tpDel);
@@ -1092,7 +1257,32 @@ function reportText(j, used, nPhotos = 0) {
   return lines.join("\n");
 }
 
-async function openShare(jobId, justFinished = false, warning = "") {
+// Écran de fin : coche qui se dessine, durée, badge débloqué et prochaine intervention
+const TICK = (ok) => `<svg class="tick ${ok ? "" : "soft"}" viewBox="0 0 96 96" aria-hidden="true"><circle class="tk-c" cx="48" cy="48" r="38"/><path class="tk-v" d="M31 49.5l12 12 23-25" pathLength="100"/>
+  <g class="tk-s">${[0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<path d="M48 4v-7" transform="rotate(${a} 48 48)"/>`).join("")}</g></svg>`;
+async function winHTML(j, nPhotos) {
+  const ok = j.outcome === "resolu", m = durMin(j);
+  let fresh = [], left = [], total = 0;
+  try {
+    const M = await loadMonthData(0), mine = M.jobs.filter((x) => onJob(x, me.id));
+    if (onJob(j, me.id)) {   // badges gagnés grâce à cette intervention : on compare avec et sans elle
+      let drop = nPhotos;
+      const before = badgeStats(me.id, { ...M, jobs: M.jobs.filter((x) => x.id !== j.id), photos: M.photos.filter((p) => !(p.uploaded_by === me.id && drop-- > 0)) }), after = badgeStats(me.id, M);
+      fresh = BADGES.filter((b) => b.val(after) >= b.goal && b.val(before) < b.goal);
+    }
+    const day = mine.filter((x) => x.date === ymd(new Date())).sort((a, b) => a.time.localeCompare(b.time));
+    total = day.length; left = day.filter((x) => x.status !== "done");
+  } catch (e) {}
+  const first = me.full_name.split(" ")[0];
+  return `<div class="win">${TICK(ok)}
+    <h2>${ok ? `Bien joué ${esc(first)}` : "C'est noté"}</h2>
+    <p>${esc(j.client)}, ${OUTCOME[j.outcome].toLowerCase()}${okDur(m) ? ` en <b>${fmtDur(m)}</b>` : ""}</p>
+    ${fresh.map((b) => `<div class="win-badge">${medal(b, 1, "pop")}<span><small>Badge débloqué</small><b>${esc(b.name)}</b></span></div>`).join("")}
+    ${total ? `<p class="win-next">${left.length ? `Prochaine : <b>${hhmm(left[0].time)} ${esc(left[0].client)}</b>${left[0].city ? `, ${esc(left[0].city)}` : ""}` : "C'était la dernière de ta journée."}</p>` : ""}
+  </div>`;
+}
+
+async function openShare(jobId, justFinished = false, warning = "", nPhotos = 0) {
   const [{ data: j, error }, { data: used }] = await Promise.all([
     sb.from("jobs").select("*").eq("id", jobId).single(),
     sb.from("movements").select("qty, items(name, ref)").eq("job_id", jobId)
@@ -1102,8 +1292,9 @@ async function openShare(jobId, justFinished = false, warning = "") {
   try { photos = await loadPhotos(jobId); } catch (e) {}
   const text = reportText(j, used, photos.length);
   const canShareFiles = photos.length && navigator.canShare && navigator.canShare({ files: [new File([new Blob()], "test.jpg", { type: "image/jpeg" })] });
+  const win = justFinished ? await winHTML(j, nPhotos) : "";
   openModal(`
-    <h2>${justFinished ? "Intervention validée" : "Envoyer le rapport"}</h2>
+    ${win || `<h2>Envoyer le rapport</h2>`}
     ${warning ? `<p class="banner" style="margin:0">${esc(warning)}</p>` : ""}
     <p class="muted" style="margin:0">Envoie le rapport dans votre groupe WhatsApp : il est déjà rédigé, tu n'as plus qu'à choisir le groupe.${canShareFiles ? " Avec les photos, le texte est aussi copié : colle-le si WhatsApp ne l'affiche pas." : ""}</p>
     <pre class="wa-preview">${esc(text)}</pre>
@@ -1281,7 +1472,8 @@ async function openJob(id) {
     <header class="job-hero">
       <button type="button" class="icon-btn" id="m-x" aria-label="Fermer">${ICON.prev}</button>
       <h2>${esc(j.client)}</h2>
-      <p>${j.status === "todo" ? `Prévue ${j.date === ymd(new Date()) ? "aujourd'hui" : fmtLong(parseYmd(j.date))} à ${hhmm(j.time)}` : esc(stateText(j))}${addr ? `<br>${esc(addr)}` : ""}</p>
+      <p>${j.status === "todo" ? `Prévue ${j.date === ymd(new Date()) ? "aujourd'hui" : fmtLong(parseYmd(j.date))} à ${hhmm(j.time)}` : liveSince(j) ? "En cours" : esc(stateText(j))}${addr ? `<br>${esc(addr)}` : ""}</p>
+      <div id="job-chrono">${chronoHTML(j)}</div>
     </header>
     ${addr || j.phone || j.client_id ? `<div class="job-quick">
       ${j.phone ? `<a href="${esc(telOf(j.phone))}">${ICON.phone}Appeler</a>` : ""}
@@ -1338,6 +1530,7 @@ async function openJob(id) {
   };
   const fi = $("#m-finish"); if (fi) fi.onclick = () => openFinish(j);
   const sh = $("#m-share"); if (sh) sh.onclick = () => openShare(j.id);
+  if (liveSince(j)) estimateFor(j.type).then((e) => { const c = $("#job-chrono"); if (c && e) c.innerHTML = chronoHTML(j, e.min); }).catch(() => {});
   fillJobExtras(j, canAct);
   fillJobHistory(j).catch(() => {});
   fillJobAccess(j).catch(() => {});
@@ -1462,14 +1655,15 @@ async function openFinish(j) {
     });
     if (error) { btn.disabled = false; err.textContent = error.message; return; }
     const low = items.filter((i) => cart.has(i.id) && i.qty - cart.get(i.id) < i.min_qty).map((i) => i.name);
-    const warnings = [];
+    const warnings = []; let sent = 0;
     if (low.length) warnings.push(`Stock bas après cette intervention : ${low.join(", ")}`);
     if (photos.length) {
       const r = await uploadPhotos(j.id, photos.map((p) => p.blob), (i, n) => (btn.textContent = `Envoi des photos ${i}/${n}…`));
+      sent = r.ok;
       if (r.failed) warnings.push(`${r.failed} photo(s) n'ont pas pu être envoyées : ajoute-les depuis la fiche de l'intervention.`);
     }
     go();
-    openShare(j.id, true, warnings.join(" "));
+    openShare(j.id, true, warnings.join(" "), sent);
   };
 }
 
@@ -2409,7 +2603,7 @@ async function openClient(id) {
       <dt>Code Akead</dt><dd>${esc(c.akead_code || "—")}</dd>
       ${c.note ? `<dt>Note</dt><dd>${esc(c.note)}</dd>` : ""}
     </dl>
-    <section class="cli-jobs"><h3>Interventions</h3><div id="cl-jobs"><p class="muted">Chargement…</p></div></section>
+    <section class="cli-jobs"><h3>Interventions</h3><div id="cl-jobs"><div class="skel">${bone("100%", 46, 12)}${bone("100%", 46, 12)}</div></div></section>
     ${siblings.length ? `<section class="cli-sibs"><h3>Autres magasins ${esc(c.chain)} (${siblings.length})</h3>
       <div class="chips">${siblings.slice(0, 40).map((s) => `<button class="chip" data-sib="${s.id}">${esc(s.city || s.name)}</button>`).join("")}</div></section>` : ""}
     <div class="foot">
@@ -2603,7 +2797,7 @@ async function renderTeam(view) {
       const email = me.email;
       me = profiles.find((p) => p.id === me.id) || me;
       me.email = email;
-      $("#me-name").textContent = `${me.full_name}${isAdmin() ? " · admin" : ""}`;
+      drawMe();
     }
     toast(`Profil enregistré : ${row.full_name}`);
     go();
@@ -2770,17 +2964,24 @@ async function renderActivity(view) {
 //  Badges (calculés sur le mois en cours)
 // =====================================================================
 const BADGES = [
-  { id: "first", icon: "🚀", name: "Décollage", desc: "Première intervention du mois", goal: 1, val: (s) => s.done },
-  { id: "ten", icon: "🔟", name: "Dix sur dix", desc: "10 interventions terminées", goal: 10, val: (s) => s.done },
-  { id: "clean", icon: "🎯", name: "Sans faute", desc: "5 interventions, aucune « À revoir »", goal: 5, val: (s) => (s.arevoir ? 0 : s.done) },
-  { id: "pos", icon: "🧾", name: "Maître des caisses", desc: "3 installations de caisse", goal: 3, val: (s) => (s.types["Installation monocaisse"] || 0) + (s.types["Installation multicaisse"] || 0) + (s.types["Installation caisse"] || 0) },
-  { id: "net", icon: "📡", name: "Sorcier du Wi-Fi", desc: "3 interventions réseau", goal: 3, val: (s) => s.types["Réseau / Wi-Fi Unifi"] || 0 },
-  { id: "photo", icon: "📸", name: "Paparazzi", desc: "10 photos ajoutées", goal: 10, val: (s) => s.photos },
-  { id: "early", icon: "🌅", name: "Lève-tôt", desc: "Une intervention démarrée avant 8 h 30", goal: 1, val: (s) => s.early },
-  { id: "lunch", icon: "🍔", name: "Fin gourmet", desc: "10 pauses déj prises", goal: 10, val: (s) => s.lunch },
-  { id: "star", icon: "🔥", name: "Star du fil", desc: "10 réactions reçues", goal: 10, val: (s) => s.reactions, personal: true }
+  { id: "first", color: "#024581", glyph: '<path d="M12 3c3.5 2 5 5.5 4.5 10l-2 2h-5l-2-2C7 8.5 8.5 5 12 3z"/><circle cx="12" cy="9.5" r="1.7"/><path d="M7.6 12.5L5 15v3l3.5-1.5M16.4 12.5L19 15v3l-3.5-1.5M12 17.5V21"/>', name: "Décollage", desc: "Première intervention du mois", goal: 1, val: (s) => s.done },
+  { id: "ten", color: "#5a7600", glyph: '<path d="M5 8l3-2v12"/><rect x="12" y="6" width="7.5" height="12" rx="3.7"/>', name: "Dix sur dix", desc: "10 interventions terminées", goal: 10, val: (s) => s.done },
+  { id: "clean", color: "#a83a3a", glyph: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/>', name: "Sans faute", desc: "5 interventions, aucune « À revoir »", goal: 5, val: (s) => (s.arevoir ? 0 : s.done) },
+  { id: "pos", color: "#0b6a8a", glyph: '<path d="M7 10V4h7v6"/><path d="M4.5 10h15l1 6h-17z"/><path d="M3.5 16h17v4h-17zM8 13h.01M12 13h.01M16 13h.01M10.5 18h3"/>', name: "Maître des caisses", desc: "3 installations de caisse", goal: 3, val: (s) => (s.types["Installation monocaisse"] || 0) + (s.types["Installation multicaisse"] || 0) + (s.types["Installation caisse"] || 0) },
+  { id: "net", color: "#2b6cb0", glyph: '<path d="M3 9.5a13 13 0 0 1 18 0M6 13a8.7 8.7 0 0 1 12 0M9 16.4a4.3 4.3 0 0 1 6 0"/><circle cx="12" cy="19.3" r=".8"/>', name: "Sorcier du Wi-Fi", desc: "3 interventions réseau", goal: 3, val: (s) => s.types["Réseau / Wi-Fi Unifi"] || 0 },
+  { id: "photo", color: "#6b46a8", glyph: '<path d="M4 8h3.5l1.7-2.5h5.6L16.5 8H20v11H4z"/><circle cx="12" cy="13.2" r="3.3"/>', name: "Paparazzi", desc: "10 photos ajoutées", goal: 10, val: (s) => s.photos },
+  { id: "early", color: "#b45f00", glyph: '<path d="M3 18h18M6.5 18a5.5 5.5 0 0 1 11 0M12 5v3.5M4.8 9.3l2 2M19.2 9.3l-2 2M8 21h8"/>', name: "Lève-tôt", desc: "Une intervention démarrée avant 8 h 30", goal: 1, val: (s) => s.early },
+  { id: "lunch", color: "#8a5a12", glyph: '<path d="M7 3v18M4.5 3v5a2.5 2.5 0 0 0 5 0V3M17 21v-7M17 14c-2.5 0-3-3-3-5.5S15 3 17 3z"/>', name: "Fin gourmet", desc: "10 pauses déj prises", goal: 10, val: (s) => s.lunch },
+  { id: "star", color: "#c04a12", glyph: '<path d="M12 3c1 3.5 5.5 5.5 5.5 11a5.5 5.5 0 0 1-11 0c0-2 1-3.5 2-4.5.3 1.5 1 2.3 2 2.5C10 9 10.5 5.5 12 3z"/>', name: "Star du fil", desc: "10 réactions reçues", goal: 10, val: (s) => s.reactions, personal: true }
 ];
 
+// Médaille dessinée : colorée quand elle est gagnée, grise avec un anneau de progression sinon
+function medal(b, pct = 1, cls = "") {
+  const on = pct >= 1;
+  return `<svg class="medal ${on ? "on" : ""} ${cls}" viewBox="0 0 64 64" aria-hidden="true">
+    <circle class="m-track" cx="32" cy="32" r="29.5"/><circle class="m-ring" cx="32" cy="32" r="29.5" pathLength="100" stroke-dasharray="${on ? 100 : Math.round(pct * 100)} 100" transform="rotate(-90 32 32)"${on ? ` style="stroke:${b.color}"` : ""}/>
+    <circle class="m-coin" cx="32" cy="32" r="24.5"${on ? ` style="fill:${b.color}"` : ""}/><g class="m-glyph" transform="translate(17 17) scale(1.25)">${b.glyph}</g></svg>`;
+}
 function badgeStats(uid, d) {
   const jobs = d.jobs.filter((j) => onJob(j, uid) && j.status === "done");
   const types = {};
@@ -2817,9 +3018,8 @@ function badgesHTML(stats, personal) {
   const got = list.filter((b) => b.val(stats) >= b.goal);
   return `<div class="badges">${list.map((b) => {
     const v = Math.min(b.val(stats), b.goal), on = v >= b.goal;
-    return `<div class="badge ${on ? "on" : ""}" title="${esc(b.desc)}${on ? "" : ` (${v}/${b.goal})`}">
-      <span class="bi">${b.icon}</span><b>${esc(b.name)}</b><small>${on ? esc(b.desc) : `${v} / ${b.goal}`}</small>
-      ${on ? "" : `<i class="bp" style="width:${Math.round((v / b.goal) * 100)}%"></i>`}</div>`;
+    return `<div class="badge ${on ? "on" : ""}">
+      ${medal(b, v / b.goal)}<b>${esc(b.name)}</b><small>${esc(b.desc)}${on ? "" : ` <em>${v} sur ${b.goal}</em>`}</small></div>`;
   }).join("")}</div><p class="muted" style="margin:0;font-size:13px">${got.length} badge${got.length > 1 ? "s" : ""} sur ${list.length} ce mois-ci. Les compteurs repartent à zéro le 1er du mois.</p>`;
 }
 
@@ -2921,7 +3121,7 @@ async function renderDashboard(view) {
         <div class="team-badges">${team.map((p) => {
           const s = badgeStats(p.id, M);
           const got = BADGES.filter((b) => !b.personal && b.val(s) >= b.goal);
-          return `<div class="tb"><b>${esc(p.full_name)}</b><span class="tb-icons">${got.map((b) => `<span title="${esc(b.name)} : ${esc(b.desc)}">${b.icon}</span>`).join("") || `<small class="muted">pas encore de badge</small>`}</span></div>`;
+          return `<div class="tb"><b>${esc(p.full_name)}</b><span class="tb-icons">${got.map((b) => `<span title="${esc(b.name)} : ${esc(b.desc)}">${medal(b)}</span>`).join("") || `<small class="muted">pas encore de badge</small>`}</span></div>`;
         }).join("")}</div>
       </div>
     </div>`;
@@ -2934,6 +3134,7 @@ async function renderDashboard(view) {
 // =====================================================================
 function openModal(html) {
   clearTimeout(closeTimer); $("#backdrop").classList.remove("closing");
+  $("#modal").style.cssText = ""; $("#backdrop").style.cssText = ""; modalDirty = false;
   $("#modal").innerHTML = html;
   $("#modal").scrollTop = 0;
   $("#backdrop").classList.add("open"); document.documentElement.classList.add("modal-open");
@@ -2946,9 +3147,46 @@ function closeModal() {
   document.documentElement.classList.remove("modal-open");
   bd.classList.remove("open"); bd.classList.add("closing");   // la fenêtre redescend, puis on la vide
   clearTimeout(closeTimer);
-  closeTimer = setTimeout(() => { bd.classList.remove("closing"); $("#modal").innerHTML = ""; }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 240);
+  closeTimer = setTimeout(() => { bd.classList.remove("closing"); bd.style.cssText = ""; $("#modal").style.cssText = ""; $("#modal").innerHTML = ""; }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 240);
 }
 $("#backdrop").addEventListener("click", (e) => { if (e.target.id === "backdrop") closeModal(); });
+
+// Téléphone : glisser le panneau vers le bas pour le fermer
+let modalDirty = false;   // formulaire commencé : on ne le ferme pas d'un glissement, pour ne rien perdre
+$("#modal").addEventListener("input", (e) => { if (e.target.id !== "qs") modalDirty = true; });
+$("#modal").addEventListener("click", (e) => { if (e.target.closest("[data-oc],[data-chip],[data-mate],[data-crew]")) modalDirty = true; });
+(() => {
+  const box = $("#modal"); let st = null;
+  box.addEventListener("touchstart", (e) => {
+    st = null;
+    if (e.touches.length > 1 || innerWidth > 600 || e.target.closest("canvas, select, input, textarea")) return;
+    for (let n = e.target; n && n !== box; n = n.parentElement) if (n.scrollTop > 0) return;
+    if (box.scrollTop > 0) return;
+    st = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: e.timeStamp, d: 0, v: 0, on: false };
+  }, { passive: true });
+  box.addEventListener("touchmove", (e) => {
+    if (!st) return;
+    const x = e.touches[0].clientX - st.x, y = e.touches[0].clientY - st.y;
+    if (!st.on) {
+      if (Math.abs(x) > 10 && Math.abs(x) > y || y < -4) { st = null; return; }
+      if (y < 8) return;
+      st.on = true; box.style.transition = "none";
+    }
+    if (e.cancelable) e.preventDefault();
+    const d = Math.max(0, modalDirty ? y * 0.25 : y), dt = Math.max(1, e.timeStamp - st.t);
+    st.v = (d - st.d) / dt; st.d = d; st.t = e.timeStamp;
+    box.style.transform = `translateY(${d}px)`;
+    $("#backdrop").style.backgroundColor = `rgba(3,20,38,${(0.5 * Math.max(0, 1 - d / box.offsetHeight)).toFixed(3)})`;
+  }, { passive: false });
+  const end = () => {
+    if (!st?.on) { st = null; return; }
+    const { d, v } = st; st = null;
+    if (!modalDirty && (d > Math.min(120, box.offsetHeight * 0.3) || (v > 0.5 && d > 30))) return closeModal();   // il redescend depuis là où il est
+    if (modalDirty && d > 24) toast("Formulaire en cours : utilise Annuler pour le fermer");
+    box.style.transition = "transform .3s cubic-bezier(.32,.72,0,1)"; box.style.transform = "none"; $("#backdrop").style.backgroundColor = "";
+  };
+  box.addEventListener("touchend", end); box.addEventListener("touchcancel", end);
+})();
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 
 // ---------- Recherche rapide : clients, interventions, téléphones ----------
@@ -3082,12 +3320,13 @@ async function startApp(user) {
     $("#pending-text").textContent = `Bonjour ${me.full_name.split(" ")[0]}, ton compte a bien été créé. Un admin d'InfoConcept doit maintenant le valider. Tu pourras ensuite accéder à l'appli.`;
     return;
   }
-  $("#me-name").textContent = `${me.full_name}${isAdmin() ? " · admin" : ""}`;
+  drawMe();
   playIntro(me.full_name.split(" ")[0]);
   $("#login").hidden = true; $("#app").hidden = false;
   subscribeRealtime();
   try { await loadMyBreak(); } catch (e) {}
   loadUnread().catch(() => {});
+  await loadAvatars().catch(() => {});
   primeMyJobs().catch(() => {});
   setupPush();
   go().then(checkPendingOpen);
@@ -3148,6 +3387,7 @@ $("#pending-refresh").onclick = async () => {
 };
 $("#pending-logout").onclick = () => sb.auth.signOut();
 $("#logout").onclick = logout;
+$("#me-name").onclick = openMe;
 $("#break-btn").onclick = openBreakStart;
 window.addEventListener("hashchange", () => { if (me && me.role !== "pending") { if (!/^#job=/.test(location.hash)) closeModal(); go(); } });
 // Notification touchée alors que l'appli était déjà ouverte : le service worker nous dit où aller
@@ -3261,12 +3501,13 @@ function subscribeRealtime() {
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => {
       const counting = current === "stock" && stockTab === "pointage"; // ne pas effacer un pointage en cours de saisie
+      if (dragging) return refresh();   // on attend que le bloc soit posé
       if (!$("#backdrop").classList.contains("open") && !counting) go();
     }, 400);
   };
   channel = sb.channel("infoconcept")
     .on("postgres_changes", { event: "*", schema: "public", table: "jobs" }, (p) => { onJobChange(p); refresh(); })
-    .on("postgres_changes", { event: "*", schema: "public", table: "to_plan" }, () => { if (current === "planning" || current === "accueil") drawToPlan().catch(() => {}); })
+    .on("postgres_changes", { event: "*", schema: "public", table: "to_plan" }, () => { if (!dragging && (current === "planning" || current === "accueil")) drawToPlan().catch(() => {}); })
     .on("postgres_changes", { event: "*", schema: "public", table: "items" }, refresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "requests" }, refresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "job_items" }, refresh)
