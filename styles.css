@@ -253,8 +253,6 @@ a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .sig-wrap canvas{width:100%;height:100%;display:block;touch-action:none;border-radius:10px;cursor:crosshair}
 .sig-hint{position:absolute;inset:0;display:grid;place-items:center;color:#8a96a3;pointer-events:none;font-size:14px}
 .sig-row{display:flex;gap:8px;align-items:center}
-.report-card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:grid;gap:10px}
-.report-card h3{margin:0;font-family:var(--display);font-size:15px}
 .used li+li{margin-top:2px}
 .pre{white-space:pre-wrap}
 .sig-img{max-width:240px;width:100%;border:1px solid var(--line);border-radius:8px;background:#fff;display:block}
@@ -644,7 +642,7 @@ main.enter{animation:pageIn .2s ease-out}
 
 /* ---- Blocs de contenu : à plat, séparés par des filets ---- */
 .panel{background:none;border:0;border-radius:0;overflow:visible}
-.panel h3,.hist-card h3,.cli-jobs h3,.cli-sibs h3,.photos-card h3,.report-card h3,.planned-card h3{font-size:20px;font-weight:700;letter-spacing:-.015em}
+.panel h3,.hist-card h3,.cli-jobs h3,.cli-sibs h3,.photos-card h3,.planned-card h3{font-size:20px;font-weight:700;letter-spacing:-.015em}
 .panel h3{padding:0 0 12px;border-bottom:1px solid var(--line)}
 .list li{padding:13px 0} .empty{padding:14px 0;font-size:15px}
 .list li.prod{padding:13px 0}
@@ -754,8 +752,8 @@ button.lb:hover{border-color:var(--accent);z-index:3}
 .access-card{padding:14px 16px;border-radius:14px;background:var(--green-soft)} .access-card p{margin:2px 0 0;white-space:pre-line}
 .hist-card h3,.cli-jobs h3,.cli-sibs h3{margin:0 0 10px}
 .hist{border:0;padding:0;gap:8px} .hist-item,.cli-jobl button,.qs-list button{border:1px solid transparent;border-radius:12px;padding:12px 14px} .hist-item:hover,.cli-jobl button:hover{border-color:var(--accent)} .hist-meta,.hist-rep,.hist-mat{font-size:14.5px}
-.photos-card,.report-card,.planned-card{border:0;padding:0}
-.report-card,.planned-card{padding:16px;border-radius:14px;background:var(--bg)}
+.photos-card,.planned-card{border:0;padding:0}
+.planned-card{padding:16px;border-radius:14px;background:var(--bg)}
 .thumb{border-radius:12px;border-color:transparent}
 .btn.big{min-height:56px;font-size:18px;flex:1 1 180px}
 .qs-res h3{font-size:16px;font-weight:700;color:var(--ink)} .qs-box input{font-size:18px;min-height:54px}
@@ -887,3 +885,17 @@ select{appearance:none;-webkit-appearance:none;padding-right:40px !important;bac
   .modal:has(.job-hero)::before{display:none} .job-hero{position:relative} .job-hero::before{content:"";position:absolute;left:50%;top:calc(9px + env(safe-area-inset-top));width:42px;height:5px;margin-left:-21px;border-radius:3px;background:currentColor;opacity:.45}
 }
 @media (prefers-reduced-motion:reduce){.bone,.tk-c,.tk-v,.tk-s,.medal.pop{animation:none} .chrono-bar i{transition:none}}
+
+/* Rapport d'intervention : fiche dans l'appli et aperçu du message */
+.rapport{padding:0 18px 18px;border-radius:16px;background:var(--bg)}
+.rapport h3{margin:18px 0 4px;font-size:17px;font-weight:700;letter-spacing:-.01em}
+.rapport p{margin:0;font-size:16.5px;line-height:1.5;overflow-wrap:anywhere}
+.rapport ul{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.rapport li{position:relative;padding-left:20px;font-size:16.5px;line-height:1.45;overflow-wrap:anywhere}
+.rapport li::before,.wa-preview .li::before{content:"";position:absolute;left:3px;top:.6em;width:7px;height:7px;border-radius:50%;background:var(--green)}
+.rp-state{--s:var(--ok);--sb:var(--ok-soft);display:flex;align-items:center;gap:14px;margin:0 -18px;padding:16px 18px;border-radius:16px 16px 0 0;background:var(--sb)}
+.rp-state.partiel{--s:var(--warn);--sb:var(--warn-soft)} .rp-state.a_revoir{--s:var(--bad);--sb:var(--bad-soft)}
+.rp-state svg{flex:none;width:38px;height:38px;padding:5px;border-radius:50%;background:var(--s);fill:none;stroke:var(--surface);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.rp-state span{display:grid;gap:1px;min-width:0} .rp-state b{font-size:17.5px;font-weight:800;line-height:1.25;color:var(--ink)} .rp-state small{font-size:14.5px;color:var(--muted)}
+.wa-preview{white-space:normal;max-height:none;background:var(--bg);border-radius:4px 18px 18px 18px;padding:16px 18px;text-align:left}
+.wa-preview p{margin:0;font-size:16px;line-height:1.5;overflow-wrap:anywhere} .wa-preview p:first-child{font-size:17.5px} .wa-preview .gap{height:12px} .wa-preview .li{position:relative;padding-left:20px}

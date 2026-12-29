@@ -539,7 +539,7 @@ async function fillJobHistory(j) {
     <ol class="hist">${past.map((p) => `<li><button type="button" class="hist-item" data-hist="${p.id}">
       <span class="hist-top"><b>${fmtLong(parseYmd(p.date))}</b><span class="pill ${OUTCOME_CLASS[p.outcome] || "done"}">${OUTCOME[p.outcome] || "Terminée"}</span></span>
       <span class="hist-meta">${esc(typeLabel(p))} · ${esc(crewNames(p))}</span>
-      ${p.report ? `<span class="hist-rep">${esc(p.report.length > 140 ? p.report.slice(0, 140).trim() + "…" : p.report)}</span>` : ""}
+      ${p.report ? `<span class="hist-rep">${esc(((r) => r.length > 140 ? r.slice(0, 140).trim() + "…" : r)(reportLines(p.report).join(". ")))}</span>` : ""}
       ${p.extra_material ? `<span class="hist-mat">Matériel : ${esc(p.extra_material)}</span>` : ""}
     </button></li>`).join("")}</ol></section>`;
   box.querySelectorAll("[data-hist]").forEach((b) => (b.onclick = () => openJob(+b.dataset.hist)));
@@ -1231,30 +1231,50 @@ async function loadReserved(exceptJob = null) {
   return { map: m, rows: data };
 }
 
-// ---------- Rapport WhatsApp ----------
+// ---------- Rapport d'intervention : le message envoyé dans le groupe et la fiche de l'appli ----------
+const OUTCOME_LINE = {
+  resolu: ["✅", "Terminé, tout fonctionne correctement"],
+  partiel: ["🟠", "Résolu en partie, il reste quelque chose à faire"],
+  a_revoir: ["🔴", "À revoir, il faut repasser"]
+};
+const upFirst = (t) => t.charAt(0).toLocaleUpperCase("fr-FR") + t.slice(1);
+// Une ligne par chose faite : on coupe aux retours à la ligne et aux fins de phrase (« M. Martin » reste entier)
+const reportLines = (t) => String(t || "").replace(/([\p{L}\d)]{3})\.\s+(?=\p{Lu})/gu, "$1\n").split(/\n+/)
+  .map((l) => l.replace(/^\s*[-•*]\s+/, "").trim()).filter(Boolean).map(upFirst);
+const reportGear = (j, used) => [...(used || []).map((u) => `${-u.qty} × ${u.items?.name || "Article"}${u.items?.ref ? ` (${u.items.ref})` : ""}`), ...reportLines(j.extra_material)];
+const crewPhrase = (j) => crewOf(j).map(nameOf).join(", ").replace(/, ([^,]*)$/, " et $1") || "Non attribué";
+const hourOf = (iso) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+const reportWhen = (j) => !j.done_at ? "" : okDur(durMin(j)) ? `, ${hourOf(j.started_at)} à ${hourOf(j.done_at)} (${fmtDur(durMin(j)).replace(/ /g, "\u00a0")})` : `, terminée à ${hourOf(j.done_at)}`;
+
 function reportText(j, used, nPhotos = 0) {
-  const addr = [j.address, j.city].filter(Boolean).join(", ");
-  const end = j.done_at ? new Date(j.done_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "";
-  const lines = [
-    `*Rapport d'intervention InfoConcept*`,
-    ``,
-    `*Client :* ${j.client}${addr ? " (" + addr + ")" : ""}`,
-    `*Date :* ${parseYmd(j.date).toLocaleDateString("fr-FR")}${end ? `, terminée à ${end}` : ""}`,
-    `*${crewOf(j).length > 1 ? "Techniciens" : "Technicien"} :* ${crewNames(j)}`,
-    `*Type :* ${typeLabel(j)}`,
-    `*Résultat :* ${j.outcome ? OUTCOME[j.outcome] : STATUS[j.status]}`,
-    ``,
-    `*Ce qui a été fait :*`,
-    j.report || "—"
-  ];
-  if (used?.length) {
-    lines.push("", "*Matériel utilisé :*");
-    used.forEach((u) => lines.push(`- ${-u.qty} × ${u.items?.name || "article"}${u.items?.ref ? " (" + u.items.ref + ")" : ""}`));
-  }
-  if (j.extra_material) lines.push("", `*${STOCK ? "Hors stock" : "Matériel"} :* ${j.extra_material}`);
-  if (SIGN || j.signature) lines.push("", j.signature ? `Signé par ${j.signed_by || "le client"}` : "Non signé par le client");
-  if (nPhotos) lines.push(`${nPhotos} photo${nPhotos > 1 ? "s" : ""} dans la fiche de l'intervention`);
-  return lines.join("\n");
+  const addr = [j.address, j.city].filter(Boolean).join(", "), done = reportLines(j.report), gear = reportGear(j, used), [ico, state] = OUTCOME_LINE[j.outcome] || ["", STATUS[j.status]];
+  const list = (a) => (a.length > 1 ? a.map((x) => `- ${x}`) : a);
+  return [
+    `*Intervention — ${j.client.replace(/[*_~`]/g, "").trim()}*`,
+    ...(addr ? [`📍 ${addr}`] : []),
+    `📅 ${upFirst(fmtLong(j.done_at ? new Date(j.done_at) : parseYmd(j.date)))}${reportWhen(j)}`,
+    `👤 ${crewPhrase(j)}`,
+    `🔧 ${j.type}${j.poste ? `, ${j.poste}` : ""}`,
+    ``, `*Travail effectué*`, ...list(done.length ? done : ["Rien de noté"]),
+    ...(gear.length > 2 ? [``, `*Matériel*`, ...list(gear)] : gear.length ? [``, `*Matériel :* ${gear.join(", ")}`] : []),
+    ...(SIGN || j.signature ? [``, j.signature ? `Signé par ${j.signed_by || "le client"}` : "Non signé par le client"] : []),
+    ``, `*État :* ${ico} ${state}`,
+    ...(nPhotos ? [`📷 ${nPhotos} photo${nPhotos > 1 ? "s" : ""}`] : [])
+  ].join("\n");
+}
+// Aperçu fidèle du message : gras et listes comme dans WhatsApp
+const waHTML = (text) => esc(text).split("\n").map((l) => l ? `<p class="${/^- /.test(l) ? "li" : ""}">${l.replace(/^- /, "").replace(/^\*(.+?)\*/, "<b>$1</b>")}</p>` : `<p class="gap"></p>`).join("");
+// Fiche affichée dans l'appli, même ordre que le message
+function reportCard(j, used) {
+  const done = reportLines(j.report), gear = reportGear(j, used);
+  const ul = (a) => (a.length > 1 ? `<ul>${a.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p>${esc(a[0])}</p>`);
+  return `<section class="rapport">
+    <div class="rp-state ${esc(j.outcome || "resolu")}"><svg viewBox="0 0 24 24" aria-hidden="true">${j.outcome === "a_revoir" ? `<path d="M12 6.5v7M12 17.4v.1"/>` : j.outcome === "partiel" ? `<path d="M7 12h10"/>` : `<path d="M6.5 12.5l3.8 3.8 7.4-8"/>`}</svg>
+      <span><b>${(OUTCOME_LINE[j.outcome] || ["", "Terminée"])[1]}</b>${j.done_at ? `<small>${upFirst(fmtLong(new Date(j.done_at)))}${esc(reportWhen(j))}</small>` : ""}</span></div>
+    <h3>Travail effectué</h3>${ul(done.length ? done : ["Rien de noté"])}
+    ${gear.length ? `<h3>Matériel</h3>${ul(gear)}` : ""}
+    ${!SIGN && !j.signature ? "" : `<h3>Signature</h3>${j.signature ? `<img class="sig-img" src="${esc(j.signature)}" alt="Signature du client"><p class="muted">Signé par ${esc(j.signed_by || "le client")}</p>` : `<p>Non signée</p>`}`}
+  </section>`;
 }
 
 // Écran de fin : coche qui se dessine, durée, badge débloqué et prochaine intervention
@@ -1296,13 +1316,13 @@ async function openShare(jobId, justFinished = false, warning = "", nPhotos = 0)
   openModal(`
     ${win || `<h2>Envoyer le rapport</h2>`}
     ${warning ? `<p class="banner" style="margin:0">${esc(warning)}</p>` : ""}
-    <p class="muted" style="margin:0">Envoie le rapport dans votre groupe WhatsApp : il est déjà rédigé, tu n'as plus qu'à choisir le groupe.${canShareFiles ? " Avec les photos, le texte est aussi copié : colle-le si WhatsApp ne l'affiche pas." : ""}</p>
-    <pre class="wa-preview">${esc(text)}</pre>
+    <p class="muted" style="margin:0">Envoie le rapport dans votre groupe WhatsApp : il est déjà rédigé, tu n'as plus qu'à choisir le groupe.${canShareFiles ? " Avec les photos, le texte est aussi copié : colle-le si WhatsApp ne l'affiche pas." : ""}</p>
+    <div class="wa-preview" aria-label="Aperçu du message">${waHTML(text)}</div>
     <div class="foot">
       <button class="btn ghost left" id="sh-copy">Copier le texte</button>
       <button class="btn ghost" id="sh-close">Fermer</button>
       ${canShareFiles ? `<button class="btn wa" id="sh-files">Partager avec les ${photos.length} photo${photos.length > 1 ? "s" : ""}</button>` : ""}
-      <a class="btn ${canShareFiles ? "ghost" : "wa"}" id="sh-wa" href="https://wa.me/?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">${canShareFiles ? "Texte seul sur WhatsApp" : "Envoyer sur WhatsApp"}</a>
+      <a class="btn ${canShareFiles ? "ghost" : "wa"}" id="sh-wa" href="https://api.whatsapp.com/send?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">${canShareFiles ? "Texte seul sur WhatsApp" : "Envoyer sur WhatsApp"}</a>
     </div>`);
   const sf = $("#sh-files");
   if (sf) sf.onclick = async () => {
@@ -1479,6 +1499,7 @@ async function openJob(id) {
       ${j.phone ? `<a href="${esc(telOf(j.phone))}">${ICON.phone}Appeler</a>` : ""}
       ${addr ? `<a href="${mapsDir(addr)}" target="_blank" rel="noopener">${ICON.pin}Y aller</a>` : ""}
       ${j.client_id ? `<button type="button" id="job-cli">${ICON.store}Client</button>` : ""}</div>` : ""}
+    ${done ? reportCard(j, used) : ""}
     <div class="job-what"><h3>${esc(j.type)}${j.poste ? `, ${esc(j.poste)}` : ""}</h3>${j.note ? `<p class="pre">${esc(j.note)}</p>` : ""}</div>
     <dl class="kv">
       <dt>Quand</dt><dd>${fmtLong(parseYmd(j.date))} à ${hhmm(j.time)}</dd>
@@ -1493,17 +1514,6 @@ async function openJob(id) {
     <div id="job-history"></div>
     <div id="job-reacts"></div>
     <div id="job-photos"></div>
-    ${done ? `
-    <section class="report-card">
-      <h3>Fiche de fin d'intervention</h3>
-      <dl class="kv">
-        <dt>Terminée</dt><dd>${j.done_at ? fmtDateTime(j.done_at) : "—"}</dd>
-        <dt>Compte rendu</dt><dd class="pre">${esc(j.report || "—")}</dd>
-        ${!STOCK && !used?.length ? "" : `<dt>Matériel</dt><dd>${used?.length ? `<ul class="used">${used.map((u) => `<li><b>${-u.qty} ×</b> ${esc(u.items?.name || "Article supprimé")}${u.items?.ref ? ` <span class="muted">(${esc(u.items.ref)})</span>` : ""}</li>`).join("")}</ul>` : "Aucun matériel du stock"}</dd>`}
-        ${j.extra_material ? `<dt>${STOCK ? "Hors stock" : "Matériel utilisé"}</dt><dd class="pre">${esc(j.extra_material)}</dd>` : ""}
-        ${!SIGN && !j.signature ? "" : `<dt>Signature</dt><dd>${j.signature ? `<img class="sig-img" src="${esc(j.signature)}" alt="Signature du client"><div class="muted">Signé par ${esc(j.signed_by || "le client")}</div>` : "Non signée"}</dd>`}
-      </dl>
-    </section>` : ""}
     <div class="foot">
       ${isAdmin() && !done ? `<button class="btn ghost left" id="m-edit">Modifier</button>` : ""}
       ${isAdmin() && done ? `<button class="btn ghost left" id="m-again">Planifier un retour</button>` : ""}
@@ -1519,7 +1529,7 @@ async function openJob(id) {
   const jc = $("#job-cli"); if (jc) jc.onclick = () => openClient(j.client_id);
   const ag = $("#m-again"); if (ag) ag.onclick = () => openJobForm(null, {
     client: j.client, client_id: j.client_id, address: j.address, city: j.city, phone: j.phone, type: j.type, poste: j.poste || "", tech_id: j.tech_id, mates: j.mates || [],
-    date: ymd(addDays(new Date(), 1)), note: `Retour suite à l'intervention du ${parseYmd(j.date).toLocaleDateString("fr-FR")}${j.report ? " : " + j.report : ""}`
+    date: ymd(addDays(new Date(), 1)), note: `Retour suite à l'intervention du ${parseYmd(j.date).toLocaleDateString("fr-FR")}${j.report ? " : " + reportLines(j.report).join(". ") : ""}`
   });
   const st = $("#m-start"); if (st) st.onclick = async () => {
     st.disabled = true;
@@ -1556,9 +1566,10 @@ async function openFinish(j) {
       </div>
     </fieldset>
 
-    <fieldset class="step"><legend>2. Ce que tu as fait</legend>
+    <fieldset class="step"><legend>2. Travail effectué</legend>
+      <p class="muted" style="margin:0;font-size:13px">Une ligne par chose faite : le rapport se met en forme tout seul.</p>
       <div class="chips">${REPORT_CHIPS.map((c) => `<button type="button" class="chip" data-chip="${esc(c)}">${esc(c)}</button>`).join("")}</div>
-      <textarea id="f-report" rows="3" aria-label="Compte rendu" placeholder="Ex. caisse installée, imprimante ticket paramétrée, test de vente OK"></textarea>
+      <textarea id="f-report" rows="4" aria-label="Travail effectué" placeholder="Ex.&#10;Port COM changé dans le logiciel&#10;Produit et touche ajoutés"></textarea>
     </fieldset>
 
     ${!STOCK ? `<fieldset class="step"><legend>3. Matériel utilisé <span class="muted">(facultatif)</span></legend>
@@ -1598,7 +1609,7 @@ async function openFinish(j) {
   // --- Phrases rapides
   document.querySelectorAll("[data-chip]").forEach((b) => (b.onclick = () => {
     const t = $("#f-report");
-    t.value = (t.value.trim() ? t.value.trim() + ". " : "") + b.dataset.chip;
+    t.value = (t.value.trim() ? t.value.trim() + "\n" : "") + b.dataset.chip;
     t.focus();
   }));
 
@@ -3232,7 +3243,7 @@ function openSearch() {
       ${jHits.length ? `<h3>Interventions</h3><ul class="qs-list">${jHits.map((j) => `<li><button data-qs="j" data-id="${j.id}">
         <b>${esc(j.client)}</b> <span class="pill ${j.status === "done" && j.outcome ? OUTCOME_CLASS[j.outcome] : j.status}">${j.status === "done" && j.outcome ? OUTCOME[j.outcome] : STATUS[j.status]}</span>
         <span class="sub">${fmtLong(parseYmd(j.date))} · ${esc(typeLabel(j))} · ${esc(crewNames(j))}</span>
-        ${j.report && norm(j.report).includes(words[0]) ? `<span class="qs-snip">${esc(j.report.slice(0, 110))}${j.report.length > 110 ? "…" : ""}</span>` : ""}</button></li>`).join("")}</ul>` : ""}`;
+        ${j.report && norm(j.report).includes(words[0]) ? `<span class="qs-snip">${esc(reportLines(j.report).join(". ").slice(0, 110))}${j.report.length > 110 ? "…" : ""}</span>` : ""}</button></li>`).join("")}</ul>` : ""}`;
     box.querySelectorAll("[data-qs]").forEach((b) => (b.onclick = () => (b.dataset.qs === "c" ? openClient(+b.dataset.id) : b.dataset.qs === "g" ? openGuide(+b.dataset.id) : openJob(+b.dataset.id))));
   }
 }
