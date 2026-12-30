@@ -27,7 +27,8 @@ const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const isAdmin = () => me?.role === "admin";
 const nameOf = (id) => profiles.find((p) => p.id === id)?.full_name || "Non attribué";
-const techs = () => profiles.filter((p) => p.role === "tech" || p.role === "admin");
+const teamList = () => profiles.filter((p) => (p.role === "tech" || p.role === "admin") && !p.hidden);
+const techs = teamList;
 // Équipe d'une intervention : le technicien principal + ceux qui l'accompagnent
 // Poste / caisse concernée (utile chez un client avec plusieurs caisses)
 const typeLabel = (j) => j.type + (j.poste ? ` · ${j.poste}` : "");
@@ -788,7 +789,7 @@ function lanesHTML(jobs, breaks, est) {
   laneRange = [start, end];
   const pos = (m) => ((m - start) / (end - start)) * 100;
   const hours = []; for (let h = start; h < end; h += 60) hours.push(h);
-  const team = profiles.filter((p) => p.role === "tech" || p.role === "admin").map((p) => ({ id: p.id, name: p.full_name.split(" ")[0] }));
+  const team = teamList().map((p) => ({ id: p.id, name: p.full_name.split(" ")[0] }));
   if (blocks.some((x) => !crewOf(x.j).length)) team.push({ id: null, name: "Non attribué" });
   const lane = (t) => {
     const items = [...blocks.filter((x) => (t.id ? onJob(x.j, t.id) : !crewOf(x.j).length)), ...pauses.filter((x) => x.b.user_id === t.id)].sort((a, b) => a.from - b.from);
@@ -851,7 +852,7 @@ async function renderHome(view) {
   const { data: dayBreaks } = await sb.from("breaks").select("user_id, started_at, ended_at").gte("started_at", midnight.toISOString());
   const breaks = dayBreaks || [];
   const breakOf = (id) => breaks.find((x) => x.user_id === id && new Date(x.ended_at) > new Date());
-  const team = profiles.filter((p) => p.role === "tech" || p.role === "admin");
+  const team = teamList();
   // Un technicien ne voit que ses propres interventions : on ne dit pas « libre » pour un collègue sans le savoir
   const teamState = (p) => {
     const br = breakOf(p.id);
@@ -2753,7 +2754,7 @@ async function renderTeam(view) {
     <div class="panel">
       <h3>Comptes créés</h3>
       <div class="tablewrap"><table>
-        <thead><tr><th>Nom</th><th>Couleur</th><th>Rôle</th><th></th></tr></thead>
+        <thead><tr><th>Nom</th><th>Couleur</th><th>Rôle</th><th>Masqué</th><th></th></tr></thead>
         <tbody>${profiles.slice().sort((x, y) => (y.role === "pending") - (x.role === "pending")).map((p) => `<tr class="${p.role === "pending" ? "pending-row" : ""}">
           <td><input id="pn-${p.id}" value="${esc(p.full_name)}" aria-label="Nom" class="team-in"></td>
           <td><div class="swatches" data-sw="${p.id}">${avatar(p.id, true)}
@@ -2763,10 +2764,11 @@ async function renderTeam(view) {
             <option value="pending" ${p.role === "pending" ? "selected" : ""}>Bloqué (aucun accès)</option>
             <option value="tech" ${p.role === "tech" ? "selected" : ""}>Technicien</option>
             <option value="admin" ${p.role === "admin" ? "selected" : ""}>Admin</option></select></td>
+          <td class="c"><label class="chk" title="Ne pas afficher dans l'équipe ni le planning"><input type="checkbox" id="ph-${p.id}" ${p.hidden ? "checked" : ""} aria-label="Masquer ce compte"><span></span></label></td>
           <td class="r"><button class="btn small" data-save="${p.id}">Enregistrer</button></td></tr>`).join("")}</tbody>
       </table></div>
     </div>
-    <p class="muted" style="margin:0;font-size:13px">Retirer une adresse empêche seulement de créer un compte avec. Pour couper l'accès à quelqu'un qui a déjà un compte, passe son rôle à « Bloqué ». Pour supprimer un compte définitivement : Supabase › Authentication › Users.</p>`;
+    <p class="muted" style="margin:0;font-size:13px">Retirer une adresse empêche seulement de créer un compte avec. Pour couper l'accès à quelqu'un qui a déjà un compte, passe son rôle à « Bloqué ». Pour supprimer un compte définitivement : Supabase › Authentication › Users.<br><b>Masqué</b> : le compte garde tous ses droits mais n'apparaît plus dans l'équipe ni dans le planning (pratique pour un compte admin de test).</p>`;
 
   $("#inv-form").onsubmit = async (e) => {
     e.preventDefault();
@@ -2798,6 +2800,7 @@ async function renderTeam(view) {
     const row = { full_name: $(`#pn-${CSS.escape(id)}`).value.trim(), role: $(`#pr-${CSS.escape(id)}`).value };
     const sw = view.querySelector(`[data-sw="${CSS.escape(id)}"]`);
     if (sw?.dataset.picked) row.color = sw.dataset.picked;
+    const hx = $(`#ph-${CSS.escape(id)}`); if (hx) row.hidden = hx.checked;
     if (!row.full_name) return toast("Le nom ne peut pas être vide");
     const { data: saved, error } = await sb.from("profiles").update(row).eq("id", id).select();
     if (error) return fail(error);
@@ -2915,7 +2918,7 @@ async function renderActivity(view) {
   ]);
   if (error) return fail(error);
   markSeen();
-  const team = profiles.filter((p) => p.role === "tech" || p.role === "admin");
+  const team = teamList();
   const card = (p) => {
     const br = (brks || []).find((b) => b.user_id === p.id);
     const doing = (jobs || []).find((j) => onJob(j, p.id) && j.status === "doing");
@@ -3047,7 +3050,7 @@ async function renderDashboard(view) {
     sb.from("settings").select("*")
   ]);
   const jobs = M.jobs, done = jobs.filter((j) => j.status === "done");
-  const team = profiles.filter((p) => p.role === "tech" || p.role === "admin");
+  const team = teamList();
   const cnt = (arr, key) => arr.reduce((m, x) => ((m[key(x)] = (m[key(x)] || 0) + 1), m), {});
   const pct = (n) => (done.length ? Math.round((n / done.length) * 100) : 0);
   const out = { resolu: done.filter((j) => j.outcome === "resolu").length, partiel: done.filter((j) => j.outcome === "partiel").length, a_revoir: done.filter((j) => j.outcome === "a_revoir").length };
